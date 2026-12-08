@@ -12,7 +12,7 @@ function provider(): "gemini" | "openai" {
 }
 
 function modelFor(tier: Tier, p: "gemini" | "openai"): string {
-  if (p === "gemini") return tier === "gpt-5.4" ? env("GEMINI_MODEL_MAIN", "gemini-2.5-flash") : env("GEMINI_MODEL_MINI", "gemini-2.5-flash");
+  if (p === "gemini") return tier === "gpt-5.4" ? env("GEMINI_MODEL_MAIN", "gemini-3.5-flash-lite") : env("GEMINI_MODEL_MINI", "gemini-3.5-flash-lite");
   return tier === "gpt-5.4" ? env("OPENAI_MODEL_MAIN", "gpt-5.4") : env("OPENAI_MODEL_MINI", "gpt-5.4-mini");
 }
 
@@ -23,7 +23,7 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
   return JSON.parse(text);
 }
 
-async function geminiText(system: string, text: string, image?: string, model = "gemini-2.5-flash"): Promise<string> {
+async function geminiText(system: string, text: string, image?: string, model = "gemini-3.5-flash-lite"): Promise<string> {
   const key = env("GEMINI_API_KEY");
   if (!key) throw new HttpError(503, "AI is not configured.");
   const parts: unknown[] = [{ text }];
