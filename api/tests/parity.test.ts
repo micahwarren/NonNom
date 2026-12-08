@@ -96,3 +96,11 @@ test("legal acceptance status", () => {
   assert.equal(acceptanceStatus({}).update_required, true);
   assert.equal(acceptanceStatus({}).accepted_at, null);
 });
+
+test("cleanBrand drops Open Food Facts tags", async () => {
+  const { cleanBrand } = await import("../lib/foodProviders");
+  assert.equal(cleanBrand("xx:old-el-paso"), "Old El Paso");
+  assert.equal(cleanBrand("xx:Coles PERFORM, Coles"), "Coles PERFORM");
+  assert.equal(cleanBrand("Kraft Heinz"), "Kraft Heinz");
+  assert.equal(cleanBrand(""), null);
+});

@@ -301,7 +301,7 @@ const ageDays = (dt: Date | string) => Math.floor((nowUtc().getTime() - new Date
 get("/food/search", async ({ user, query, tz }) => {
   const u = await user();
   const q = qStr(query, "q", { min: 2, max: 80, required: true })!.trim();
-  const key = `v2:${q.toLowerCase()}`; // v2: results include AI items (restaurants); older cache rows are ignored
+  const key = `v3:${q.toLowerCase()}`; // v3: AI items (restaurants) and clean brand names; older cache rows are ignored
   const db = sql();
   const [cached] = await db<Row[]>`select results, providers, cached_at from search_cache where q = ${key}`;
   if (cached && ageDays(cached.cached_at) < 7) return { results: cached.results, providers: cached.providers, cached: true };

@@ -33,13 +33,20 @@ export function pyTitle(s: string): string {
   return out;
 }
 
+/** First brand only, without Open Food Facts' language tags ("xx:old-el-paso" -> "Old El Paso"). */
+export function cleanBrand(brand: string | null | undefined): string | null {
+  let b = (brand || "").split(",")[0].trim().replace(/^[a-z]{2}:/i, "").trim();
+  if (b && b === b.toLowerCase() && /[-_]/.test(b)) b = b.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  return b || null;
+}
+
 function normalize(provider: string, pid: string, name: string, brand: string | null | undefined, servingLabel: string,
   servingG: number, per100: Per, imageUrl: string | null, barcode: string | null = null): FoodItem {
   const f = servingG / 100;
   const perServing = Object.fromEntries(Object.entries(per100).map(([k, v]) => [k, pyRound(v * f, 1)])) as Per;
   perServing.calories = pyInt(pyRound(perServing.calories));
   return {
-    provider, provider_id: pid, name: cpSlice(name, 100), brand: (brand || "").split(",")[0].trim() || null,
+    provider, provider_id: pid, name: cpSlice(name, 100), brand: cleanBrand(brand),
     serving_label: cpSlice(servingLabel, 60), serving_g: servingG, per_serving: perServing, per_100g: per100,
     image_url: imageUrl, barcode, data_source: "database",
   };
