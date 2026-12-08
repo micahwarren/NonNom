@@ -7,7 +7,7 @@ import type { DaySummary, PublicUser } from "./api";
 import type { NomState } from "./nom-state";
 import { BuddyAvatar } from "./buddy";
 
-export const APP_GROUP = "group.com.emergent.healthbuddy.cfwaxa";
+export const APP_GROUP = "group.com.nomappsllc.nomnom";
 export const WIDGET_KIND = "NomWidget";
 
 type Snapshot = { nom_name: string; state: string; expression: string; body: string; moods: string; outfit: string; shape: string; calories_consumed: number; calorie_goal: number; protein_consumed: number; protein_goal: number; updated_at: string };

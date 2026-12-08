@@ -2,14 +2,14 @@
   "expo": {
     "name": "NomNom",
     "slug": "frontend",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "nomnom",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.healthbuddy.cfwaxa",
+      "bundleIdentifier": "com.nomappsllc.nomnom",
       "infoPlist": {
         "NSCameraUsageDescription": "Scan meals to log nutrition instantly",
         "NSPhotoLibraryUsageDescription": "Pick a food photo to log nutrition",
@@ -17,16 +17,17 @@
       },
       "entitlements": {
         "com.apple.security.application-groups": [
-          "group.com.emergent.healthbuddy.cfwaxa"
+          "group.com.nomappsllc.nomnom"
         ]
-      }
+      },
+      "buildNumber": "2"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#FFF9F5"
       },
-      "package": "com.emergent.healthbuddy.cfwaxa",
+      "package": "com.nomappsllc.nomnom",
       "permissions": [
         "CAMERA",
         "POST_NOTIFICATIONS",

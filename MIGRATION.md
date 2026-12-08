@@ -7,7 +7,7 @@ Goal: run NomNom on accounts you own without losing a single user record, photo,
 ## How the pieces fit
 - **Same IDs everywhere.** Each user's MongoDB `_id` is also their RevenueCat ID. The export keeps every `_id`, so purchases still match the right person.
 - **Same login secret.** Copying `JWT_SECRET_KEY` from Emergent means nobody gets logged out.
-- **Purchases live with Apple + RevenueCat, not Emergent.** Keep the bundle ID `com.emergent.healthbuddy.cfwaxa` and the same RevenueCat project, and subscriptions carry over automatically.
+- **Purchases live with Apple + RevenueCat, not Emergent.** Keep the bundle ID `com.nomappsllc.nomnom` (confirmed in App Store Connect; App Store app ID 6819464573) and the same RevenueCat project, and subscriptions carry over automatically.
 - **Old app versions.** The installed app has the Emergent URL built in. You'll get both servers working, whichever URL a phone calls:
   - **Before cutover:** the new server runs in pass-through mode and forwards to Emergent.
   - **At cutover:** they swap. The new server runs normally, and Emergent forwards to it.
@@ -29,8 +29,9 @@ Goal: run NomNom on accounts you own without losing a single user record, photo,
 The full settings template is in `backend/env.example`.
 
 ## Step 1: accounts (you)
-- [ ] **App Store Connect:** confirm you are Account Holder or Admin for the NomNom app.
-- [ ] **RevenueCat:** log in at app.revenuecat.com and confirm project `proj14ab3918` is in *your* account. If Emergent created it under theirs, ask Emergent support to transfer it **before anything else**, because purchase history lives there.
+- [x] **App Store Connect:** app is in your Nom Apps LLC account (bundle ID `com.nomappsllc.nomnom`, version 1.0 live).
+- [ ] **Apple Developer → Identifiers → App Groups:** make sure `group.com.nomappsllc.nomnom` exists and is enabled on the app ID (the home-screen widget needs it). Expo's build tool can also create it.
+- [x] **RevenueCat:** project `proj14ab3918` is owned by you alone. Still to check: the App Store app's In-App Purchase key was created in your Apple account.
 - [ ] **Expo:** create an account, then run `npx eas init` in `frontend/`. This sets the project ID that new builds and push tokens need.
 - [ ] **MongoDB Atlas** cluster, **Cloudflare R2** bucket (private), **OpenAI** API key, and a host for the API (Railway, Render or Fly; the `backend/Dockerfile` works on all of them).
 - [ ] **A domain for the API**, e.g. `api.yourdomain.com`.

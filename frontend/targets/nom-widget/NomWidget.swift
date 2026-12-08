@@ -6,7 +6,7 @@ import SwiftUI
 // WidgetKit does not allow continuous animation on the Lock Screen; we show the current static pose and refresh when the
 // app reloads timelines (after every summary/log change) plus a light hourly policy.
 
-let appGroup = "group.com.emergent.healthbuddy.cfwaxa"
+let appGroup = "group.com.nomappsllc.nomnom"
 
 struct NomSnapshot: Codable {
     var nom_name: String = "Nom"
