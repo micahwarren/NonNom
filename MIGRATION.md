@@ -1,82 +1,103 @@
-# Moving NomNom off Emergent: runbook
+# Moving NomNom off Emergent → Supabase + Vercel
 
-Goal: run NomNom on accounts you own without losing a single user record, photo, login or subscription.
+The new setup matches Buildly:
 
-**Rule of thumb:** until step 6, the live Emergent app keeps running exactly as it is today. Rolling back before then means doing nothing.
+| Piece | Service | Folder |
+|---|---|---|
+| Logins and emails (sign up, confirm, forgot password) | Supabase Auth, with emails sent through Resend | `supabase/email-templates/` |
+| Database and meal photos | Supabase Postgres + Storage (private bucket `meal-photos`) | `supabase/setup.sql` |
+| API that the app calls | Next.js on Vercel | `api/` |
+| Meal and streak reminders | Supabase pg_cron calls the API every 5 minutes | `supabase/reminders-cron.sql` |
+| Purchases | The same RevenueCat project (`proj14ab3918`). Nothing moves. | |
+| App builds | EAS (owner `nom-apps-llc`) + GitHub Actions → TestFlight | `frontend/eas.json`, `.github/workflows/` |
 
-## How the pieces fit
-- **Same IDs everywhere.** Each user's MongoDB `_id` is also their RevenueCat ID. The export keeps every `_id`, so purchases still match the right person.
-- **Same login secret.** Copying `JWT_SECRET_KEY` from Emergent means nobody gets logged out.
-- **Purchases live with Apple + RevenueCat, not Emergent.** Keep the bundle ID `com.nomappsllc.nomnom` (confirmed in App Store Connect; App Store app ID 6819464573) and the same RevenueCat project, and subscriptions carry over automatically.
-- **Old app versions.** The installed app has the Emergent URL built in. You'll get both servers working, whichever URL a phone calls:
-  - **Before cutover:** the new server runs in pass-through mode and forwards to Emergent.
-  - **At cutover:** they swap. The new server runs normally, and Emergent forwards to it.
-  - **Result:** there's one database at all times, and no phone ever breaks.
+**Never paste keys or passwords into a chat.** Put them in the service dashboards (Vercel, Supabase, EAS, GitHub secrets) or in a local `.env.local` file, which git ignores.
 
-## Code switches (all off by default, so the code behaves exactly like today)
-| Setting | Effect |
-|---|---|
-| `AI_PROVIDER=openai` + `OPENAI_API_KEY` | AI features call OpenAI directly instead of through Emergent |
-| `STORAGE_PROVIDER=s3` + `S3_*` | Meal photos go to your bucket (Cloudflare R2 / AWS S3), using the same file paths |
-| `PUSH_PROVIDER=expo` | Push via Expo Push Service. Device tokens are stored in `push_tokens` |
-| `REVENUECAT_WEBHOOK_AUTH` | Enables `POST /api/webhooks/revenuecat`: the server learns about purchases from RevenueCat directly and logs each event in `billing_events` |
-| `MIGRATION_EXPORT_TOKEN` | Enables `/api/admin/export/*` (used by `scripts/migration/import_from_export.py`) |
-| `MAINTENANCE_MODE=true` | Writes return a friendly 503 while the final copy runs |
-| `PROXY_UPSTREAM_URL` | The whole server becomes a pass-through to that URL (no database needed) |
-| `MIN_APP_VERSION` + store URLs | Builds older than this show an "Update NomNom" screen |
-| `RUN_SCHEDULER=false` | Turns off the reminder loop (only one live server may run it) |
+Everyone keeps their account. Every user keeps the same ID, which is also their RevenueCat ID, so purchase history stays attached.
 
-The full settings template is in `backend/env.example`.
+---
 
-## Step 1: accounts (you)
-- [x] **App Store Connect:** app is in your Nom Apps LLC account (bundle ID `com.nomappsllc.nomnom`, version 1.0 live).
-- [ ] **Apple Developer → Identifiers → App Groups:** make sure `group.com.nomappsllc.nomnom` exists and is enabled on the app ID (the home-screen widget needs it). Expo's build tool can also create it.
-- [x] **RevenueCat:** project `proj14ab3918` is owned by you alone. Still to check: the App Store app's In-App Purchase key was created in your Apple account.
-- [ ] **Expo:** create an account, then run `npx eas init` in `frontend/`. This sets the project ID that new builds and push tokens need.
-- [ ] **MongoDB Atlas** cluster, **Cloudflare R2** bucket (private), **OpenAI** API key, and a host for the API (Railway, Render or Fly; the `backend/Dockerfile` works on all of them).
-- [ ] **A domain for the API**, e.g. `api.yourdomain.com`.
-- [ ] **From the Emergent backend's `.env`:** copy `JWT_SECRET_KEY` and note the live backend URL (`EXPO_PUBLIC_BACKEND_URL` in Emergent's frontend `.env`).
+## 1. Supabase (about 15 min)
+1. Create a project at supabase.com named "NomNom" in a US region. Save the database password in your password manager.
+2. Go to **SQL Editor**, paste all of `supabase/setup.sql`, and click Run.
+3. Go to **Authentication → Sign In / Providers → Email**:
+   - Turn on Email.
+   - Turn on Confirm email.
+   - Set the minimum password length to 8.
+4. Go to **Authentication → URL Configuration**:
+   - Site URL: `nomnom://auth/callback`
+   - Redirect URLs: add `nomnom://auth/callback` and `nomnom://auth/callback?next=reset`
+5. Go to **Authentication → Emails → Templates**. Paste each template from `supabase/email-templates/`. The subject line is in the comment at the top of each file.
+6. Set up emails through Resend, replacing SendGrid. Supabase's built-in sender is limited to a few emails an hour.
+   1. Create an account at resend.com and add your domain. Then add the DNS records Resend shows you.
+   2. Create an API key in Resend.
+   3. In Supabase, go to **Authentication → Emails → SMTP Settings** and turn on custom SMTP:
+      - Host `smtp.resend.com`, port `465`, user `resend`.
+      - Password: the Resend API key. Type it into this field yourself.
+      - Sender: `NomNom <hello@yourdomain>`.
 
-## Step 2: put this code on Emergent (no behaviour change)
-Deploy this branch to the Emergent backend, either by asking the Emergent agent to pull it from GitHub or by pasting the changed files. Nothing changes for users: every new switch is off. From then on Emergent also records Expo push tokens, so they get copied over later.
+## 2. Vercel API (about 10 min)
+1. Import this GitHub repo on vercel.com. Set **Root Directory** to `api`.
+2. Add the environment variables from `api/env.example`. Get the values from these places:
+   - **Supabase → Project Settings:** the Transaction pooler database URL, the project URL and the service role key.
+   - **Google AI Studio:** a Gemini API key.
+   - **RevenueCat:** your secret API key, plus a webhook auth value you invent.
+   - **CRON_SECRET:** generate it with `openssl rand -hex 32`.
+3. Deploy. Then open `https://<your-api>.vercel.app/api/health`. It should show `{"status":"ok"}`.
 
-## Step 3: new server in pass-through mode
-Deploy `backend/` to your host with only `PROXY_UPSTREAM_URL=<Emergent backend URL>`. Point `api.yourdomain.com` at it. Check `https://api.yourdomain.com/api/` returns `{"app":"NomNom",...}` (forwarded from Emergent).
+## 3. Reminders and RevenueCat
+1. In Supabase, go to **Database → Extensions** and enable `pg_cron` and `pg_net`.
+2. Go to **Project Settings → Vault** and add a secret named `nomnom_cron_secret`. Its value is the same as CRON_SECRET in Vercel.
+3. In `supabase/reminders-cron.sql`, replace `YOUR-API.vercel.app` with your API address. Then run the file in the SQL Editor.
+4. In RevenueCat, go to **Project settings → Integrations → Webhooks** and add a webhook:
+   - URL: `https://<your-api>.vercel.app/api/billing/revenuecat/webhook`
+   - Authorization header: the same value as REVENUECAT_WEBHOOK_AUTH.
+5. Still in RevenueCat, open the iOS app settings and check that the **In-App Purchase key (P8)** is uploaded.
 
-## Step 4: ship the app update
-- In `frontend/`, set `EXPO_PUBLIC_BACKEND_URL=https://api.yourdomain.com` and keep the same RevenueCat public keys.
-- Bump the version (e.g. 1.1.0), then build and submit with EAS (`eas build -p ios`, `eas submit -p ios`).
-- The update also includes the update gate and Expo push tokens.
-- It's safe to release any time, because the new domain is still forwarding to Emergent.
+## 4. Copy the data from Emergent
+This step needs the export endpoints from this branch running on Emergent.
+1. On Emergent:
+   1. Deploy this branch.
+   2. Set `MIGRATION_EXPORT_TOKEN` to a random value of 32 or more characters.
+   3. Redeploy.
+2. On your computer, create `api/.env.local` with these values:
+   - `EMERGENT_URL`
+   - `MIGRATION_EXPORT_TOKEN`
+   - `DATABASE_URL`
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+3. Do a practice copy. In the `api/` folder, run `npm install`, then `npx tsx scripts/import-emergent.ts`.
+   - Read the summary. Every user should be present with the same ID.
+   - The script saves a full local backup in `api/emergent-export/`. Keep that folder private.
+   - Running it again is safe.
+4. Do the final copy on the day you switch:
+   1. On Emergent, set `MAINTENANCE_MODE=true` so nothing changes while you copy.
+   2. Run the script again.
+   3. Users whose old password couldn't be carried over are listed in `emergent-export/needs-password-reset.txt`. They tap **Forgot password?** once.
 
-## Step 5: rehearsal copy
-On Emergent, set `MIGRATION_EXPORT_TOKEN` (40+ random characters). On your computer:
-```bash
-pip install pymongo requests boto3
-```
-```bash
-SOURCE_URL=<Emergent backend URL> MIGRATION_EXPORT_TOKEN=... TARGET_MONGO_URL=... TARGET_DB=nomnom S3_BUCKET=... S3_ENDPOINT_URL=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... python scripts/migration/import_from_export.py
-```
-Then run a **second** copy of the backend (staging, not on your main domain) in normal mode against the new database. Check:
-- [ ] Log in with a real existing account (yours). History, streak, Nom and photos all show.
-- [ ] Your premium status is correct. "Restore purchases" works.
-- [ ] Photo scan, describe, "What should I eat?" and the feelings check-in work (OpenAI key).
-- [ ] The count table from the script shows no "FEWER IN TARGET" rows.
+## 5. Ship app 1.1.0
+1. In `frontend/`, run `npx eas-cli init`. It adds the EAS project ID to `app.json`; commit that change.
+2. Add the app's public settings to EAS (`eas env:create --environment production ...`). The full list is in `frontend/env.example`:
+   - `EXPO_PUBLIC_BACKEND_URL`: the Vercel API address
+   - `EXPO_PUBLIC_SUPABASE_URL`
+   - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - The two RevenueCat public keys
+3. Run `npx eas-cli credentials` once for iOS to set up signing for `com.nomappsllc.nomnom`.
+4. In GitHub, go to **Settings → Secrets → Actions** and add `EXPO_TOKEN`. Create it at expo.dev → Access tokens.
+5. In GitHub, go to **Actions → "TestFlight on a hosted Mac" → Run workflow**.
+6. Test the TestFlight build:
+   - Log in as an existing user.
+   - Sign up as a new user and confirm the email.
+   - Use Forgot password.
+   - Scan a meal.
+   - Restore purchases.
+   - Get a reminder.
+7. Submit 1.1.0 for review.
+8. Once 1.1.0 is live, set `MIN_APP_VERSION=1.1.0` in Vercel. Older installs will then be asked to update.
 
-## Step 6: cutover (about 15 minutes, best late at night)
-1. On Emergent, set `MAINTENANCE_MODE=true`. Reads keep working; writes pause with a friendly message.
-2. Run the import again with `--fresh`. Confirm the counts match.
-3. On your host, switch from pass-through to normal mode:
-   - Remove `PROXY_UPSTREAM_URL`.
-   - Set the full settings, including `JWT_SECRET_KEY` (same as Emergent), `AI_PROVIDER=openai`, `STORAGE_PROVIDER=s3`, `PUSH_PROVIDER=expo`, `RUN_SCHEDULER=true` and `REVENUECAT_WEBHOOK_AUTH`.
-4. On Emergent, set `PROXY_UPSTREAM_URL=https://api.yourdomain.com` and remove `MAINTENANCE_MODE`. Old app versions now go through to the new server.
-5. In RevenueCat → Integrations → Webhooks, add `https://api.yourdomain.com/api/webhooks/revenuecat` with header `Bearer <REVENUECAT_WEBHOOK_AUTH>` and send a test event.
-6. Smoke test on your phone (old build and new build).
-
-**Rollback during step 6:** set Emergent back to normal mode (remove `PROXY_UPSTREAM_URL` and `MAINTENANCE_MODE`) and the new host back to `PROXY_UPSTREAM_URL=<Emergent URL>`. Emergent's database was never modified.
-
-## Step 7: after cutover
-- Remove `MIGRATION_EXPORT_TOKEN` from Emergent.
-- Once most users have updated, set `MIN_APP_VERSION=1.1.0` (with `IOS_STORE_URL`) on your server. Older builds then ask to update. Only builds that include the update gate can show it, so keep Emergent forwarding until old-build traffic (`x-nomnom-via: emergent-proxy` in your logs) is near zero. Then cancel Emergent.
-- Push notifications reach each user once they open an updated build (it registers an Expo token). Old builds stop getting pushes after cutover.
-- Update the Terms and Privacy Policy (`backend/legal_docs.py`) to name your new providers, and bump the version so users re-accept.
+## 6. Leave Emergent
+Do this once 1.1.0 has been live for a week or two:
+1. Shut the Emergent backend down. Installs of 1.0 still call Emergent, and 1.0 has no update prompt. After the shutdown those users get errors until they update from the App Store. With about 5 active users, the simplest fix is to email them before the switch.
+2. Remove `MIGRATION_EXPORT_TOKEN`.
+3. Cancel Emergent and SendGrid.
+4. Keep the `api/emergent-export/` backup somewhere private, or delete it.
