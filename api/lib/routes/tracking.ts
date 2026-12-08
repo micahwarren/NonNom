@@ -16,6 +16,7 @@ import {
   effectiveStreak, equippedFor, freezeStatus, touchStreak, userTargets,
 } from "../nutrition";
 import { getObject } from "../storage";
+import { foodOut } from "./food";
 
 type Row = Record<string, any>;
 const isObj = (x: unknown): x is Row => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -352,26 +353,6 @@ del("/saved-meals/:id", async ({ user, params }) => {
   if (!r.length) throw new HttpError(404, "Saved meal not found");
   return { deleted: true };
 });
-
-/** routes_food.food_out (kept here for /saved-meals/:id/log; same output as the food routes). */
-function foodOut(d: Row, tz = 0) {
-  const logged: Date | string = d.logged_at;
-  let meal = d.meal;
-  if (!(MEALS as readonly string[]).includes(meal)) {
-    const h = logged instanceof Date ? (((logged.getUTCHours() - Math.floor(tz / 60)) % 24) + 24) % 24 : 12;
-    meal = h < 10.5 ? "breakfast" : h < 14.5 ? "lunch" : h < 20 ? "dinner" : "snacks";
-  }
-  return {
-    id: d.id, name: d.name, brand: d.brand ?? null, meal,
-    serving_label: d.serving_label || "1 serving", quantity: d.quantity ?? 1,
-    calories: pyRound(d.calories ?? 0), protein_g: pyRound(d.protein_g ?? 0, 1),
-    carbs_g: pyRound(d.carbs_g ?? 0, 1), fat_g: pyRound(d.fat_g ?? 0, 1),
-    fiber_g: d.fiber_g ?? null, sugar_g: d.sugar_g ?? null, sodium_mg: d.sodium_mg ?? null,
-    source: d.source ?? "manual", data_source: d.data_source ?? "user",
-    image_path: d.image_path ?? null, barcode: d.barcode ?? null,
-    logged_at: logged instanceof Date ? pyIso(logged) : logged,
-  };
-}
 
 post("/saved-meals/:id/log", async ({ user, params, body, tz }) => {
   const u = await user();

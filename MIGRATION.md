@@ -43,7 +43,7 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
    - **Google AI Studio:** a Gemini API key.
    - **RevenueCat:** your secret API key, plus a webhook auth value you invent.
    - **CRON_SECRET:** generate it with `openssl rand -hex 32`.
-3. Deploy. Then open `https://<your-api>.vercel.app/api/health`. It should show `{"status":"ok"}`.
+3. Deploy. Then open `https://<your-api>.vercel.app/api/health`. It should show `{"ok":true}`.
 
 ## 3. Reminders and RevenueCat
 1. In Supabase, go to **Database → Extensions** and enable `pg_cron` and `pg_net`.
