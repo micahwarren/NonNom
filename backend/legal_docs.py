@@ -1,19 +1,19 @@
 """Terms of Service and Privacy Policy, generated from an audit of what NomNom actually does.
 
-Bracketed items like [COMPANY LEGAL NAME] are placeholders the app owner must supply. Both documents should be reviewed by a
+Bracketed items like Nom Apps LLC are placeholders the app owner must supply. Both documents should be reviewed by a
 qualified attorney before public launch. Bump the version date when text changes materially; users are re-prompted to accept.
 """
 
 TERMS_VERSION = "2026-06-01"
 PRIVACY_VERSION = "2026-06-01"
 
-PLACEHOLDERS = ["[COMPANY LEGAL NAME]", "[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"]
+PLACEHOLDERS = ["Nom Apps LLC", "[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"]
 
 _MIN_AGE = "[MINIMUM AGE — recommended 16, or 13 with parental consent; 18 in regions that restrict weight-related apps for minors]"
 
 TERMS = {
     "title": "Terms of Service", "version": TERMS_VERSION, "effective": "June 1, 2026",
-    "intro": "These Terms of Service (\"Terms\") govern your use of the NomNom mobile application and related services (the \"Service\") provided by [COMPANY LEGAL NAME] (\"we\", \"us\"). Please read them carefully. Bracketed text marks business details still to be supplied by the app owner.",
+    "intro": "These Terms of Service (\"Terms\") govern your use of the NomNom mobile application and related services (the \"Service\") provided by Nom Apps LLC (\"we\", \"us\"). Please read them carefully. Bracketed text marks business details still to be supplied by the app owner.",
     "sections": [
         {"h": "1. Acceptance of these Terms", "p": [
             "By creating an account, tapping \"I agree\", or using the Service you agree to be bound by these Terms and our Privacy Policy. If you do not agree, do not use the Service.",
@@ -47,7 +47,7 @@ TERMS = {
         {"h": "11. Refunds", "p": [
             "Purchases are processed by Apple or Google under their terms. Refund requests must be made through the store where you purchased (Apple: reportaproblem.apple.com; Google: Play Store order history). We do not control store refund decisions. Where local consumer law gives you additional refund rights, those rights apply."]},
         {"h": "12. Intellectual property", "p": [
-            "The Service, including the Nom character, its outfits, artwork, animations, name, text, software and design, is owned by [COMPANY LEGAL NAME] or its licensors and is protected by copyright, trademark and other laws. We grant you a limited, personal, non-transferable, revocable licence to use the app on devices you own or control, for your own non-commercial use.",
+            "The Service, including the Nom character, its outfits, artwork, animations, name, text, software and design, is owned by Nom Apps LLC or its licensors and is protected by copyright, trademark and other laws. We grant you a limited, personal, non-transferable, revocable licence to use the app on devices you own or control, for your own non-commercial use.",
             "Food database content is provided under the terms of its respective sources (USDA FoodData Central is public domain; Open Food Facts data is available under the Open Database License)."]},
         {"h": "13. Your content", "p": [
             "You keep ownership of the photos, text and other content you submit. You grant us a worldwide, non-exclusive, royalty-free licence to store, process, display and transmit that content solely to operate and improve the Service for you (for example sending a meal photo to an AI provider to estimate nutrition, or showing your achievement post to your friends according to your privacy settings).",
@@ -60,7 +60,7 @@ TERMS = {
         {"h": "16. Disclaimers", "p": [
             "THE SERVICE IS PROVIDED \"AS IS\" AND \"AS AVAILABLE\" WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY AND NON-INFRINGEMENT. WE DO NOT WARRANT THAT NUTRITION ESTIMATES, AI OUTPUT, TARGETS OR SUGGESTIONS ARE ACCURATE, COMPLETE OR SUITABLE FOR YOU, OR THAT THE SERVICE WILL BE UNINTERRUPTED OR ERROR-FREE. Some jurisdictions do not allow these exclusions, so they may not apply to you."]},
         {"h": "17. Limitation of liability", "p": [
-            "TO THE FULLEST EXTENT PERMITTED BY LAW, [COMPANY LEGAL NAME] AND ITS OFFICERS, EMPLOYEES AND SUPPLIERS WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, HEALTH OUTCOME, PROFITS OR GOODWILL, ARISING FROM YOUR USE OF THE SERVICE. OUR TOTAL LIABILITY FOR ALL CLAIMS RELATING TO THE SERVICE IS LIMITED TO THE GREATER OF THE AMOUNT YOU PAID US IN THE 12 MONTHS BEFORE THE CLAIM OR USD 50. Nothing in these Terms limits liability that cannot be limited by law, including for death or personal injury caused by negligence, fraud, or consumer rights that cannot be waived."]},
+            "TO THE FULLEST EXTENT PERMITTED BY LAW, Nom Apps LLC AND ITS OFFICERS, EMPLOYEES AND SUPPLIERS WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, HEALTH OUTCOME, PROFITS OR GOODWILL, ARISING FROM YOUR USE OF THE SERVICE. OUR TOTAL LIABILITY FOR ALL CLAIMS RELATING TO THE SERVICE IS LIMITED TO THE GREATER OF THE AMOUNT YOU PAID US IN THE 12 MONTHS BEFORE THE CLAIM OR USD 50. Nothing in these Terms limits liability that cannot be limited by law, including for death or personal injury caused by negligence, fraud, or consumer rights that cannot be waived."]},
         {"h": "18. Suspension and termination", "p": [
             "You can stop using NomNom at any time and delete your account from You → Account → Delete account. We may suspend or terminate your account if you breach these Terms, create risk or legal exposure for us or other users, or if we discontinue the Service. On termination your licence ends; sections that by their nature should survive (including intellectual property, disclaimers and limitation of liability) survive."]},
         {"h": "19. Changes to the Service and to these Terms", "p": [
@@ -70,13 +70,13 @@ TERMS = {
         {"h": "21. App store terms", "p": [
             "If you downloaded NomNom from the Apple App Store, Apple's Licensed Application End User License Agreement also applies and Apple is a third-party beneficiary of these Terms with the right to enforce them against you; Apple has no obligation to provide maintenance or support. If you downloaded from Google Play, the Google Play Terms of Service also apply."]},
         {"h": "22. Contact", "p": [
-            "[COMPANY LEGAL NAME], [COMPANY ADDRESS]. Questions about these Terms: [CONTACT EMAIL]."]},
+            "Nom Apps LLC, [COMPANY ADDRESS]. Questions about these Terms: [CONTACT EMAIL]."]},
     ],
 }
 
 PRIVACY = {
     "title": "Privacy Policy", "version": PRIVACY_VERSION, "effective": "June 1, 2026",
-    "intro": "This Privacy Policy explains what NomNom, operated by [COMPANY LEGAL NAME], actually collects, why, where it goes and the choices you have. It was written from an audit of the app's implementation. Bracketed text marks business details still to be supplied by the app owner.",
+    "intro": "This Privacy Policy explains what NomNom, operated by Nom Apps LLC, actually collects, why, where it goes and the choices you have. It was written from an audit of the app's implementation. Bracketed text marks business details still to be supplied by the app owner.",
     "sections": [
         {"h": "1. Information you give us", "p": [
             "Account: email address, password (stored only as a salted Argon2 hash — we cannot read it), display name, username, custom Nom name, optional invite code, and the version/date of the Terms and Privacy Policy you accepted.",
@@ -128,7 +128,7 @@ PRIVACY = {
         {"h": "12. Changes to this Policy", "p": [
             "We will post the new version and effective date in the app. For material changes we will show you the updated Policy in the app before you continue, and where required ask for your consent again."]},
         {"h": "13. Contact", "p": [
-            "[COMPANY LEGAL NAME], [COMPANY ADDRESS]. Privacy questions and requests: [PRIVACY CONTACT EMAIL]."]},
+            "Nom Apps LLC, [COMPANY ADDRESS]. Privacy questions and requests: [PRIVACY CONTACT EMAIL]."]},
     ],
 }
 

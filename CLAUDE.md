@@ -19,7 +19,7 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 | Photo storage | `core.py` `put_object_sync`/`get_object_sync` | Emergent object storage | Paths are stored in `food_logs.image_path` / `ai_usage.meta.image_path`. Copy objects to S3/R2 under the **same paths**. |
 | Push | `push.py`, `frontend/src/push.ts` | Emergent relay (SuprSend). Device tokens are **not** stored in our DB | The new backend must store tokens itself. The app re-registers on every open. |
 | RevenueCat setup | `memory/revenuecat.md` | Set up through Emergent's integration proxy | Confirm the RevenueCat project and the App Store Connect app belong to the owner's accounts. |
-| Bundle ID | `frontend/app.json` | `com.emergent.healthbuddy.cfwaxa` (+ app group) | **Never change it**: the App Store listing, subscriptions and the widget app group depend on it. |
+| Bundle ID | `frontend/app.json` | Repo says `com.emergent.healthbuddy.cfwaxa`, but RevenueCat lists **`com.nomappsllc.nomnom`** for both the iOS app (`appf439b65a0c`) and the Android app (`appd505934de0`) | Confirm the live ID in App Store Connect, then make `app.json` (bundle ID, Android package, widget app group) match it **exactly**. A different ID is a different app to Apple. |
 | Legal copy | `backend/legal_docs.py` | Names Emergent as host/AI gateway/push relay | Update before cutover, bump the legal version. |
 
 ## Invariants for the migration
@@ -27,6 +27,10 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - `users.plan` / `entitlement_source` carry premium state. The source of truth for purchases is Apple + RevenueCat, keyed by user `_id`.
 - Old app builds keep calling the Emergent URL until users update. Plan for that (for example, turn the Emergent backend into a pass-through to the new API after the data cutover, plus a minimum-version prompt).
 - Secrets live in `.env` files (gitignored). Never commit them.
+
+## Owner facts (confirmed)
+- Company: Nom Apps LLC. The owner holds their own Apple Developer account.
+- RevenueCat project `proj14ab3918` is owned solely by the owner (no Emergent collaborators). As of Dec 2026: 0 active subscriptions, ~5 active customers per 28 days.
 
 ## Migration status
 The code is ready on branch `claude/eloquent-mendel-qjz14j`. The step-by-step plan is in `MIGRATION.md`.
