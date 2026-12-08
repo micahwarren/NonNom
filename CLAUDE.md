@@ -6,11 +6,12 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - `frontend/`: Expo (SDK 57) + expo-router app. Screens are in `app/` and shared code is in `src/`. The iOS widget target is in `targets/`.
   - API base URL: `EXPO_PUBLIC_BACKEND_URL` (`src/api.ts`, `src/push.ts`). It is **baked into shipped builds**.
   - Subscriptions: `react-native-purchases` (RevenueCat), entitlement `pro`, in `src/revenuecat.tsx` and `src/auth-context.tsx`.
-- `backend/`: FastAPI + Motor (MongoDB). The entrypoint is `server.py`, routes are in `routes_*.py`, and shared config, auth, AI and storage are in `core.py`.
+- `api/`: the new Next.js API (Vercel). `supabase/`: database schema, cron and auth email templates.
+- `backend/`: the old FastAPI + Motor (MongoDB) app. The entrypoint is `server.py`, routes are in `routes_*.py`, and shared config, auth, AI and storage are in `core.py`.
 - `memory/`: product notes (`PRD.md`, `macro_method.md`, `push_setup.md`, `revenuecat.md`).
 - `design_guidelines.json`: brand tokens (cream `#FFF9F5`, coral `#FF7369`, Fredoka/Nunito).
 
-## Emergent dependencies to replace
+## What Emergent provided (old system; see "New architecture" for what replaces each)
 | Area | Where | Today | Notes |
 |---|---|---|---|
 | Database | `core.py` `MONGO_URL`/`DB_NAME` | Emergent-hosted MongoDB | Copy with `mongodump`/`mongorestore` and **keep every `_id`**: user `_id` = RevenueCat app user ID. |
@@ -25,20 +26,27 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 ## Invariants for the migration
 - No user, log, check-in, social, referral or `ai_usage` record may be lost. Keep ObjectIds identical.
 - `users.plan` / `entitlement_source` carry premium state. The source of truth for purchases is Apple + RevenueCat, keyed by user `_id`.
-- Old app builds keep calling the Emergent URL until users update. Plan for that (for example, turn the Emergent backend into a pass-through to the new API after the data cutover, plus a minimum-version prompt).
+- Old 1.0 builds keep calling the Emergent URL and have no update prompt. They stop working once Emergent is shut down, so email those users first. From 1.1.0 on, `GET /api/app-config` with `MIN_APP_VERSION` drives the update prompt.
 - Secrets live in `.env` files (gitignored). Never commit them.
 
 ## Owner facts (confirmed)
 - Company: Nom Apps LLC. Apple Team ID `47LP6F2JXD`. Widget bundle ID `com.nomappsllc.nomnom.NomWidget`. Live iOS version 1.0 (App Store ID 6819464573). The next build is 1.1.0. The owner holds their own Apple Developer account.
 - RevenueCat project `proj14ab3918` is owned solely by the owner (no Emergent collaborators). As of Dec 2026: 0 active subscriptions, ~5 active customers per 28 days.
 
-## Migration status
-The code is ready on branch `claude/eloquent-mendel-qjz14j`. The step-by-step plan is in `MIGRATION.md`.
-- Every Emergent dependency is behind an env switch (`AI_PROVIDER`, `STORAGE_PROVIDER`, `PUSH_PROVIDER`). The defaults keep Emergent behaviour.
-- `backend/server.py` picks `api_app.py` (normal) or `proxy.py` (`PROXY_UPSTREAM_URL` set).
-- New: `routes_billing.py` (RevenueCat webhook), `routes_migration.py` (token-gated export + `MAINTENANCE_MODE`), `scripts/migration/import_from_export.py`, `GET /api/app-config` + `frontend/src/update-gate.tsx`.
-- Self-hosting: `backend/Dockerfile`, `backend/requirements.prod.txt`, `backend/env.example`.
-- Still to do: legal copy, `eas init` (EAS project ID).
+## New architecture (replaces Emergent; same as Buildly)
+- **Logins:** Supabase Auth (email + password, confirmation email, forgot password). The app uses supabase-js with PKCE; the session is kept in the Keychain (`frontend/src/supabase.ts`). Email links open `nomnom://auth/callback` (`app/auth/callback.tsx`).
+- **API:** Next.js on Vercel in `api/`. One catch-all route (`app/api/[[...path]]/route.ts`) feeds a small router (`lib/router.ts`) that keeps the old FastAPI paths, status codes and `{detail}` errors. Routes are in `lib/routes/*.ts`.
+  - Auth: `Authorization: Bearer <Supabase access token>`, checked by `lib/auth.ts`.
+  - On first sign-in a `profiles` row is created, or a migrated one is claimed by email.
+- **Data:** Supabase Postgres (`supabase/setup.sql`, RLS on, server-only) via postgres.js (`DATABASE_URL`). Photos go in the private Storage bucket `meal-photos`, under the same paths as before.
+  - IDs are 24-hex strings, the same as the old ObjectIds. **`profiles.id` = RevenueCat app user ID; never change it.**
+- **AI:** Gemini by default (`AI_PROVIDER`), OpenAI optional (`lib/ai.ts`).
+- **Push:** Expo push tokens in `push_tokens`. Reminders: Supabase pg_cron → `POST /api/cron/reminders` (`supabase/reminders-cron.sql`).
+- **Billing:** the same RevenueCat project. Webhook at `POST /api/webhooks/revenuecat`.
+- **Builds:** EAS (owner `nom-apps-llc`, `frontend/eas.json`) and the GitHub Actions workflow `.github/workflows/testflight-hosted-mac.yml`.
+- **Migration:** `api/scripts/import-emergent.ts` reads the token-gated export endpoints in `backend/routes_migration.py`, which must be deployed on Emergent. The runbook is `MIGRATION.md`.
+- **Tests:** `cd api && npm test`. Needs a local Postgres at `TEST_DATABASE_URL`, default `postgresql://postgres@127.0.0.1:54329`. `tests/parity.test.ts` compares the TS logic against the original Python.
+- `backend/` is the old FastAPI app. It is kept for reference and for the Emergent export only.
 
 ## Conventions
 - Dev-only endpoints are behind `ENABLE_DEV_TOOLS=true`.
