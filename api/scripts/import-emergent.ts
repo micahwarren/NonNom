@@ -19,6 +19,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync } fr
 import { join } from "node:path";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
+import { pyIso } from "../lib/core";
 
 for (const f of [".env.local", ".env"]) {
   if (!existsSync(f)) continue;
@@ -101,10 +102,17 @@ async function download(): Promise<Record<string, any[]>> {
 
 type Col = { name: string; type: string; nullable: boolean; hasDefault: boolean };
 
+function jsonSafe(v: any): any {
+  if (v instanceof Date) return pyIso(v);
+  if (Array.isArray(v)) return v.map(jsonSafe);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonSafe(x)]));
+  return v;
+}
+
 function toColumn(value: any, col: Col): any {
   if (value === undefined || value === null) return null;
   switch (col.type) {
-    case "jsonb": return value instanceof Date ? value.toISOString() : JSON.parse(JSON.stringify(value));
+    case "jsonb": return jsonSafe(value); // dates inside JSON are stored as Python ISO strings ("...+00:00"), as the API writes them
     case "ARRAY": return (Array.isArray(value) ? value : [value]).map(String);
     case "timestamp with time zone": return value instanceof Date ? value : new Date(value);
     case "integer": case "bigint": return typeof value === "number" ? Math.round(value) : Number.isFinite(Number(value)) ? Math.round(Number(value)) : null;
