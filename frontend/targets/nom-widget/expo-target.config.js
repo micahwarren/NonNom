@@ -4,6 +4,8 @@
 module.exports = config => ({
   type: "widget",
   name: "NomWidget",
+  // Must match the widget ID already registered in Apple Developer (and used by the live App Store build).
+  bundleIdentifier: ".NomWidget",
   displayName: "Nom",
   deploymentTarget: "17.0",
   colors: { $accent: "#FF7369", $widgetBackground: "#FFF9F5" },

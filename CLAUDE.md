@@ -29,7 +29,7 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - Secrets live in `.env` files (gitignored). Never commit them.
 
 ## Owner facts (confirmed)
-- Company: Nom Apps LLC. Live iOS version 1.0 (App Store ID 6819464573). The next build is 1.1.0. The owner holds their own Apple Developer account.
+- Company: Nom Apps LLC. Apple Team ID `47LP6F2JXD`. Widget bundle ID `com.nomappsllc.nomnom.NomWidget`. Live iOS version 1.0 (App Store ID 6819464573). The next build is 1.1.0. The owner holds their own Apple Developer account.
 - RevenueCat project `proj14ab3918` is owned solely by the owner (no Emergent collaborators). As of Dec 2026: 0 active subscriptions, ~5 active customers per 28 days.
 
 ## Migration status
@@ -38,7 +38,7 @@ The code is ready on branch `claude/eloquent-mendel-qjz14j`. The step-by-step pl
 - `backend/server.py` picks `api_app.py` (normal) or `proxy.py` (`PROXY_UPSTREAM_URL` set).
 - New: `routes_billing.py` (RevenueCat webhook), `routes_migration.py` (token-gated export + `MAINTENANCE_MODE`), `scripts/migration/import_from_export.py`, `GET /api/app-config` + `frontend/src/update-gate.tsx`.
 - Self-hosting: `backend/Dockerfile`, `backend/requirements.prod.txt`, `backend/env.example`.
-- Still to do: legal copy, `eas init` (EAS project ID), and filling in `[APPLE_TEAM_ID]`.
+- Still to do: legal copy, `eas init` (EAS project ID).
 
 ## Conventions
 - Dev-only endpoints are behind `ENABLE_DEV_TOOLS=true`.
