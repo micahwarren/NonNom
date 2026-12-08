@@ -2,7 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { AppState } from "react-native";
 import Purchases from "react-native-purchases";
 import type { CustomerInfo } from "react-native-purchases";
-import { api, ApiError, clearAuthToken, getAuthToken, PublicUser, registerEntitlementSync, saveAuthToken } from "./api";
+import { api, ApiError, clearAuthToken, getAuthToken, PublicUser, registerEntitlementSync } from "./api";
+import { clearLegacyToken } from "./auth-storage";
+import { AUTH_REDIRECT, authMessage, supabase, supabaseConfigured } from "./supabase";
 import { rcEnabled, REVENUECAT_ENTITLEMENT_IDENTIFIER, useSubscription } from "./revenuecat";
 import { track } from "./analytics";
 import { syncReminders } from "./reminders";
@@ -14,7 +16,8 @@ type AuthCtx = {
   purchaseIdentityError: string | null;
   syncPremium: (purchase?: PurchaseSnapshot) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, name: string, inviteCode?: string) => Promise<void>;
+  /** "confirm_email" when Supabase requires the user to tap the link in their inbox before signing in. */
+  signUp: (email: string, password: string, name: string, inviteCode?: string) => Promise<"signed_in" | "confirm_email">;
   signOut: () => Promise<void>; refresh: () => Promise<void>;
   setUser: (u: PublicUser | null) => void;
 };
@@ -83,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
+        await clearLegacyToken();
         if (await getAuthToken()) {
           const restored = await api.me();
           if (active) setUser(restored);
@@ -90,7 +94,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error: any) { if (error?.status === 401) await clearAuthToken(); }
       finally { if (active) setLoading(false); }
     })();
-    return () => { active = false; };
+    // Sign-ins that finish outside the login screen (email confirmation link) and sessions that end elsewhere.
+    const sub = supabaseConfigured ? supabase().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" && userRef.current) setUser(null);
+      if (event === "SIGNED_IN" && session && !userRef.current) {
+        setTimeout(() => { api.me().then(u => { if (active && !userRef.current) setUser(u); }).catch(() => {}); }, 0);
+      }
+    }).data.subscription : null;
+    return () => { active = false; sub?.unsubscribe(); };
   }, [setUser]);
 
   useEffect(() => { if (user?.id) void syncPremium().catch(() => {}); }, [user?.id, syncPremium]);
@@ -113,15 +124,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   async function signIn(email: string, password: string) {
-    const result = await api.login(email, password);
-    await saveAuthToken(result.access_token);
-    setUser(result.user);
+    const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw new ApiError(error.status ?? 400, authMessage(error, "Couldn't sign in."));
+    try { setUser(await api.me()); }
+    catch (e) { await clearAuthToken(); throw e; }
   }
   async function signUp(email: string, password: string, name: string, inviteCode?: string) {
-    const result = await api.signup(email, password, name, inviteCode);
-    await saveAuthToken(result.access_token);
-    setUser(result.user);
+    // The API creates the NomNom profile from this metadata on the first request after sign-in.
+    const legal = await api.legalVersions();
+    const { data, error } = await supabase().auth.signUp({
+      email: email.trim(), password,
+      options: {
+        emailRedirectTo: AUTH_REDIRECT,
+        data: {
+          name: name.trim(), invite_code: inviteCode?.trim() || undefined,
+          terms_version: legal.terms_version, privacy_version: legal.privacy_version, accepted_at: new Date().toISOString(),
+        },
+      },
+    });
+    if (error) throw new ApiError(error.status ?? 400, authMessage(error, "Couldn't create your account."));
+    // With "Confirm email" on, Supabase returns no session (and, for an existing address, a user with no identities).
+    if (!data.session) {
+      if (data.user && (data.user.identities?.length ?? 0) === 0) throw new ApiError(409, "An account with this email already exists");
+      return "confirm_email" as const;
+    }
+    setUser(await api.me());
     track("signup_completed");
+    return "signed_in" as const;
   }
   async function signOut() {
     // Finish old-account sync before removing its token or changing SDK identity.

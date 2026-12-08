@@ -3,7 +3,7 @@ import {
   View, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform,
   ScrollView, ActivityIndicator,
 } from "react-native";
-import { Link } from "expo-router";
+import { Link, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth-context";
 import { useThemeStyles, ThemeColors, spacing, radius } from "@/src/theme";
@@ -13,8 +13,9 @@ export default function Login() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { signIn } = useAuth();
-  const [email, setEmail] = useState("demo@nomnom.app");
-  const [password, setPassword] = useState("DemoPass123!");
+  const { notice } = useLocalSearchParams<{ notice?: string }>();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -39,7 +40,7 @@ export default function Login() {
           <TextInput
             testID="login-email-input"
             value={email} onChangeText={setEmail}
-            style={styles.input} autoCapitalize="none" keyboardType="email-address"
+            style={styles.input} autoCapitalize="none" autoComplete="email" keyboardType="email-address"
             placeholder="you@example.com" placeholderTextColor={colors.muted}
           />
         </View>
@@ -48,11 +49,16 @@ export default function Login() {
           <TextInput
             testID="login-password-input"
             value={password} onChangeText={setPassword}
-            style={styles.input} secureTextEntry
+            style={styles.input} secureTextEntry autoComplete="current-password" textContentType="password"
             placeholder="••••••••" placeholderTextColor={colors.muted}
           />
         </View>
 
+        <Link href={{ pathname: "/(auth)/forgot-password", params: email.trim() ? { email: email.trim() } : {} } as any} asChild>
+          <Pressable testID="go-to-forgot-password" hitSlop={8}><Text style={styles.forgot}>Forgot password?</Text></Pressable>
+        </Link>
+
+        {typeof notice === "string" && !err && <Text style={styles.subtitle}>{notice}</Text>}
         {err && <Text style={styles.err} testID="login-error">{err}</Text>}
 
         <Pressable testID="login-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
@@ -89,4 +95,5 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   ctaText: { color: colors.onBrandPrimary, fontSize: 17, fontWeight: "800" },
   link: { color: colors.brandPrimary, textAlign: "center", fontWeight: "700", marginTop: spacing.md },
   err: { color: colors.error, textAlign: "center", fontWeight: "600" },
+  forgot: { color: colors.brandPrimary, textAlign: "right", fontWeight: "700" },
 });

@@ -1,4 +1,4 @@
-import { clearToken, getToken, saveToken } from "./auth-storage";
+import { clearToken, getToken } from "./auth-storage";
 import { publishBuddyReaction } from "./buddy-events";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL as string;
@@ -104,8 +104,7 @@ async function request<T = any>(path: string, init: RequestInit = {}): Promise<T
 const json = (body: unknown) => JSON.stringify(body);
 
 export const api = {
-  signup: (email: string, password: string, name: string, invite_code?: string) => request<{ access_token: string; user: PublicUser }>("/auth/signup", { method: "POST", body: json({ email, password, name, invite_code: invite_code || undefined, accept_terms: true }) }),
-  login: (email: string, password: string) => request<{ access_token: string; user: PublicUser }>("/auth/login", { method: "POST", body: json({ email, password }) }),
+  legalVersions: () => request<{ terms_version: string; privacy_version: string }>("/legal/versions"),
   me: () => request<PublicUser>("/auth/me"),
   usage: () => request<Record<string, { used: number; limit: number | null }>>("/me/usage"),
   updateMe: (payload: { name?: string; username?: string; nom_name?: string; profile?: Profile; targets?: Partial<Targets>; auto_macros?: boolean }) => request<PublicUser>("/me", { method: "PATCH", body: json(payload) }),
@@ -171,6 +170,5 @@ export const api = {
 };
 
 export const fileUrl = (path: string, token?: string | null) => `${BASE}/api/files/${path}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
-export async function saveAuthToken(t: string) { await saveToken(t); }
 export async function clearAuthToken() { await clearToken(); }
 export async function getAuthToken() { return await getToken(); }

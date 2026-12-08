@@ -54,6 +54,8 @@ function RouterGate() {
     const inAuth = segments[0] === "(auth)";
     const inOnboarding = segments[0] === "onboarding";
     const inLegal = segments[0] === "legal-update" || segments[0] === "legal";
+    // Email links (auth/callback) and choosing a new password work whether or not a session exists yet.
+    if (segments[0] === "auth" || segments[0] === "reset-password") return;
     if (!user && !inAuth) router.replace("/(auth)/login");
     else if (user && user.legal?.update_required && !inLegal) router.replace("/legal-update");
     else if (user && !user.legal?.update_required && !user.onboarding_complete && !inOnboarding) router.replace("/onboarding");

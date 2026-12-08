@@ -27,8 +27,12 @@ export default function Signup() {
   async function submit() {
     setErr(null);
     if (!agree) { setErr("Please accept the Terms of Service and Privacy Policy to continue."); return; }
+    if (password.length < 8) { setErr("Use a password with at least 8 characters."); return; }
     setBusy(true);
-    try { await signUp(email.trim(), password, name.trim(), invite.trim() || undefined); }
+    try {
+      const result = await signUp(email.trim(), password, name.trim(), invite.trim() || undefined);
+      if (result === "confirm_email") router.replace({ pathname: "/(auth)/check-email", params: { email: email.trim(), kind: "signup" } } as any);
+    }
     catch (e: any) { setErr(e.message ?? "Signup failed"); }
     finally { setBusy(false); }
   }
@@ -54,7 +58,7 @@ export default function Signup() {
         <View style={styles.field}>
           <Text style={styles.label}>Password</Text>
           <TextInput testID="signup-password-input" value={password} onChangeText={setPassword}
-            style={styles.input} secureTextEntry placeholder="At least 6 characters"
+            style={styles.input} secureTextEntry placeholder="At least 8 characters"
             placeholderTextColor={colors.muted} />
         </View>
         <View style={styles.field}>
