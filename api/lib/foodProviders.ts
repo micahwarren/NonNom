@@ -118,3 +118,69 @@ export async function offBarcode(code: string): Promise<FoodItem | null> {
   if (data?.status !== 1 || !data?.product) return null;
   return offProductToItem(data.product);
 }
+
+// --- AI-backed search: restaurant menus, chains and anything the databases don't carry --------------------------
+// USDA and Open Food Facts have almost no restaurant items, so every search also asks the AI for matching items,
+// using published menu nutrition where it knows it. These are labeled "Nom estimate" in the app.
+export type SearchItem = Omit<FoodItem, "data_source"> & { data_source: "database" | "ai_estimate" };
+
+const SEARCH_SYSTEM =
+  "You are a nutrition database. Given a search query, return up to 6 specific foods a person most likely means, best " +
+  "match first. Include restaurant and fast-food menu items (any chain: McDonald's, Chipotle, Starbucks, Chick-fil-A, " +
+  "Subway, Taco Bell, Panera, Sweetgreen, etc.), packaged brands and generic foods. For restaurant and branded items use " +
+  "the published nutrition for that exact item and size; for generic foods use USDA values for one typical serving. " +
+  "If the query names a restaurant only, return its most popular items. Make calories agree with the macros. " +
+  "Respond ONLY with JSON: {\"items\": [{\"name\": str (Title Case, no brand), \"brand\": str or null (restaurant or brand), " +
+  "\"serving_label\": str (e.g. '1 burrito', '1 medium', '1 cup'), \"serving_g\": number (grams of that serving), " +
+  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number, \"fiber_g\": number, \"sugar_g\": number, \"sodium_mg\": number}]}.";
+
+export async function aiFoodSearch(q: string, ask: (system: string, text: string) => Promise<any>): Promise<SearchItem[]> {
+  const parsed = await ask(SEARCH_SYSTEM, `Search query: ${q}`);
+  const raw: any[] = Array.isArray(parsed?.items) ? parsed.items : [];
+  const out: SearchItem[] = [];
+  for (const it of raw.slice(0, 6)) {
+    if (!it?.name) continue;
+    const servingG = pnum(it.serving_g, 0) > 0 ? pnum(it.serving_g) : 100;
+    const f = 100 / servingG;
+    const per100: Per = {
+      calories: pnum(it.calories) * f, protein_g: pnum(it.protein_g) * f, carbs_g: pnum(it.carbs_g) * f, fat_g: pnum(it.fat_g) * f,
+      fiber_g: pnum(it.fiber_g) * f, sugar_g: pnum(it.sugar_g) * f, sodium_mg: pnum(it.sodium_mg) * f,
+    };
+    for (const k of Object.keys(per100) as (keyof Per)[]) per100[k] = pyRound(per100[k], 1);
+    if (per100.calories <= 0) continue;
+    const brand = typeof it.brand === "string" && it.brand.trim() ? it.brand.trim() : null;
+    const name = String(it.name).trim();
+    const item = normalize("nom_ai", `ai:${(brand ? brand + " " : "") + name}`.toLowerCase().slice(0, 120), name, brand,
+      String(it.serving_label || "1 serving"), servingG, per100, null);
+    // Keep the AI's per-serving numbers exactly (normalize recomputes them from per-100 g, which can drift by rounding).
+    item.per_serving = { ...item.per_serving, calories: Math.round(pnum(it.calories)), protein_g: pnum(it.protein_g), carbs_g: pnum(it.carbs_g), fat_g: pnum(it.fat_g) };
+    out.push({ ...item, data_source: "ai_estimate" });
+  }
+  return out;
+}
+
+/** Orders merged results by how well they match the query, and drops duplicates and empty entries. */
+export function rankResults(q: string, items: SearchItem[], limit = 25): SearchItem[] {
+  const query = q.toLowerCase().trim();
+  const tokens = query.split(/[^a-z0-9']+/).filter(t => t.length > 1);
+  const seen = new Set<string>();
+  const scored: { item: SearchItem; score: number; i: number }[] = [];
+  items.forEach((item, i) => {
+    const name = item.name.toLowerCase();
+    const brand = (item.brand || "").toLowerCase();
+    const key = `${brand}|${name.replace(/[^a-z0-9]+/g, " ").trim()}`;
+    if (seen.has(key) || item.per_serving.calories <= 0) return;
+    seen.add(key);
+    const text = `${brand} ${name}`;
+    const hits = tokens.filter(t => text.includes(t)).length;
+    let score = tokens.length ? (hits / tokens.length) * 100 : 50;
+    if (name === query || `${brand} ${name}`.trim() === query) score += 60;
+    else if (name.startsWith(query) || text.includes(query)) score += 30;
+    if (item.provider === "nom_ai") score += 20;                 // written for this exact query (restaurant items included)
+    else if (item.provider === "usda" && !item.brand && hits) score += 10; // trusted generic foods
+    score -= Math.min(name.length / 8, 12);                      // long, over-specific names last
+    scored.push({ item, score, i });
+  });
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
+  return scored.slice(0, limit).map(s => s.item);
+}

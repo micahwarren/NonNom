@@ -12,7 +12,7 @@ import { putObject } from "../storage";
 import { checkAchievements, touchStreak } from "../nutrition";
 import { reactToLog } from "../buddyReactions";
 import { claimPhotoScan, completeScanClaim, discardPhotoScan } from "../scanCredits";
-import { offBarcode, offSearch, usdaSearch, type FoodItem } from "../foodProviders";
+import { aiFoodSearch, offBarcode, offSearch, rankResults, usdaSearch, type FoodItem, type SearchItem } from "../foodProviders";
 
 type Body = Record<string, unknown>;
 type Row = Record<string, any>;
@@ -179,16 +179,32 @@ get("/food/recent", async ({ user, tz }) => {
 });
 
 // --- AI: photo analysis (estimate only, confirm before logging) -------------------
+// The JSON shape is unchanged (the app and tests depend on it); the guidance around it is what makes estimates good.
+const ITEM_SHAPE =
+  "{\"name\": str, \"serving_label\": str (quantity + unit, e.g. '6 oz', '1 cup', '2 slices', '1 burrito'), " +
+  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number}";
+const ESTIMATE_RULES =
+  "Rules: Always give your best estimate; never refuse or ask questions. " +
+  "For restaurant, fast-food and packaged items you recognize (by name, logo, packaging or plating), use the published nutrition of that exact item and size, and put the restaurant or brand in the name (e.g. 'Chipotle Chicken Burrito Bowl'). " +
+  "Otherwise use typical US portions and USDA-style values for the food as prepared (cooked weights; include cooking oil, butter, dressings and sauces). " +
+  "Make calories agree with the macros (about 4 kcal per g protein or carbs, 9 per g fat, 7 per g alcohol). " +
+  "Use short, specific names in Title Case, one entry per distinct food or drink.";
+
 const PHOTO_SYSTEM =
-  "You are a nutrition assistant. Identify each distinct food in the image and estimate a typical portion. " +
-  "Respond ONLY with JSON: {\"items\": [{\"name\": str, \"serving_label\": str (e.g. '6 oz', '1 cup'), " +
-  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number}], \"confidence\": \"low\"|\"medium\"|\"high\"}. " +
-  "If the image has no food, return {\"items\": [], \"confidence\": \"low\"}.";
+  "You are an expert dietitian estimating nutrition from a meal photo. Identify every food and drink visible, including " +
+  "sides, sauces, toppings, dressings and beverages. Judge portion size from visual cues (a dinner plate is about 10-11 in, " +
+  "a fork about 7 in, a can 12 oz) and from how much of the plate each food covers. " + ESTIMATE_RULES + " " +
+  "Respond ONLY with JSON: {\"items\": [" + ITEM_SHAPE + "], \"confidence\": \"low\"|\"medium\"|\"high\"}. " +
+  "Return {\"items\": [], \"confidence\": \"low\"} only when the image clearly contains no food or drink.";
 
 const DESCRIBE_SYSTEM =
-  "You convert a plain-English description of a meal into structured food items with typical nutrition estimates. " +
-  "Respond ONLY with JSON: {\"items\": [{\"name\": str, \"serving_label\": str (quantity + unit, e.g. '2 eggs', '1 slice'), " +
-  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number}]}. Keep names short.";
+  "You are an expert dietitian turning what someone says they ate into food log entries. The text may be casual, dictated " +
+  "by voice, misspelled or run-on (e.g. 'had like 2 eggs n toast w butter and a venti latte'). Capture every food and drink " +
+  "mentioned with its quantity, size, brand or restaurant and how it was prepared; split combos into separate items " +
+  "(a burger meal = burger + fries + drink); when no quantity is given, assume one typical serving. " + ESTIMATE_RULES + " " +
+  "Respond ONLY with JSON: {\"items\": [" + ITEM_SHAPE + "]}. Return {\"items\": []} only when no food or drink is mentioned at all.";
+
+const AI_SEARCHES_PER_DAY = 150;
 
 const cpSlice = (s: string, n: number) => Array.from(s).slice(0, n).join("");
 
@@ -200,7 +216,7 @@ export function cleanItems(raw: unknown) {
     const r = it as Row;
     out.push({
       name: cpSlice(String(r.name), 80), serving_label: cpSlice(String(r.serving_label || "1 serving"), 60),
-      calories: Math.max(0, pyInt(num(r.calories || 0))),
+      calories: Math.max(0, pyInt(num(r.calories || 0) || 4 * num(r.protein_g || 0) + 4 * num(r.carbs_g || 0) + 9 * num(r.fat_g || 0))),
       protein_g: Math.max(0, pyRound(num(r.protein_g || 0), 1)),
       carbs_g: Math.max(0, pyRound(num(r.carbs_g || 0), 1)),
       fat_g: Math.max(0, pyRound(num(r.fat_g || 0), 1)),
@@ -272,27 +288,37 @@ post("/food/describe", async ({ user, body, tz }) => {
 // --- food database -----------------------------------------------------------------
 const ageDays = (dt: Date | string) => Math.floor((nowUtc().getTime() - new Date(dt).getTime()) / 86_400_000);
 
-get("/food/search", async ({ user, query }) => {
-  await user();
+get("/food/search", async ({ user, query, tz }) => {
+  const u = await user();
   const q = qStr(query, "q", { min: 2, max: 80, required: true })!.trim();
-  const key = q.toLowerCase();
+  const key = `v2:${q.toLowerCase()}`; // v2: results include AI items (restaurants); older cache rows are ignored
   const db = sql();
   const [cached] = await db<Row[]>`select results, providers, cached_at from search_cache where q = ${key}`;
   if (cached && ageDays(cached.cached_at) < 7) return { results: cached.results, providers: cached.providers, cached: true };
-  let results: FoodItem[] = [];
+  // All three sources at once. AI lookups are capped per person per day; cached queries cost nothing.
+  const [{ n: aiToday }] = await db<{ n: number }[]>`select count(*)::int as n from ai_usage
+    where user_id = ${u.id} and type = 'food_search' and created_at >= ${dayBounds(localToday(tz), tz)[0]}`;
+  const aiAllowed = aiToday < AI_SEARCHES_PER_DAY;
+  const [usda, off, ai] = await Promise.allSettled([
+    USDA_API_KEY() ? usdaSearch(q) : Promise.resolve([] as FoodItem[]),
+    offSearch(q),
+    aiAllowed ? aiFoodSearch(q, (system, text) => aiJson(system, text, { model: "gpt-5.4-mini" })) : Promise.resolve([] as SearchItem[]),
+  ]);
   const providers: string[] = [];
-  if (USDA_API_KEY()) {
-    try { results = results.concat(await usdaSearch(q)); providers.push("usda"); }
-    catch (e) { log.warn("USDA search failed", e); }
-  }
-  try {
-    const off = await offSearch(q);
-    providers.push("openfoodfacts");
-    results = results.concat(off.slice(0, results.length ? 8 : 15));
-  } catch (e) { log.warn("OFF search failed", e); }
+  let results: SearchItem[] = [];
+  if (ai.status === "fulfilled" && ai.value.length) { results = results.concat(ai.value); providers.push("nom_ai"); }
+  else if (ai.status === "rejected") log.warn("AI food search failed", ai.reason);
+  if (usda.status === "fulfilled") { results = results.concat(usda.value); if (USDA_API_KEY()) providers.push("usda"); }
+  else log.warn("USDA search failed", usda.reason);
+  if (off.status === "fulfilled") { results = results.concat(off.value.slice(0, 12)); providers.push("openfoodfacts"); }
+  else log.warn("OFF search failed", off.reason);
+  if (aiAllowed && ai.status !== "rejected") await aiRecord(u, "food_search", "ok", { q: q.slice(0, 80) }).catch(() => {});
   if (!providers.length) throw new HttpError(503, "Food database is unreachable right now. Try again or enter manually.");
-  await db`insert into search_cache (q, results, providers, cached_at) values (${key}, ${json(results)}, ${json(providers)}, ${nowUtc()})
-    on conflict (q) do update set results = excluded.results, providers = excluded.providers, cached_at = excluded.cached_at`;
+  results = rankResults(q, results);
+  // Don't cache a result set that is missing the AI items because of a hiccup or the daily cap.
+  if (providers.includes("nom_ai"))
+    await db`insert into search_cache (q, results, providers, cached_at) values (${key}, ${json(results)}, ${json(providers)}, ${nowUtc()})
+      on conflict (q) do update set results = excluded.results, providers = excluded.providers, cached_at = excluded.cached_at`;
   return { results, providers, cached: false, usda_enabled: USDA_API_KEY() !== "DEMO_KEY" };
 });
 

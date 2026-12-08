@@ -11,15 +11,21 @@ function provider(): "gemini" | "openai" {
   return env("GEMINI_API_KEY") ? "gemini" : "openai";
 }
 
+// Gemini: the full Flash model for every food task (photo, describe, search); "lite" was noticeably worse at
+// identifying food. If a model is unavailable to this key, the call falls back to GEMINI_FALLBACK_MODEL.
+const GEMINI_FALLBACK = () => env("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite");
 function modelFor(tier: Tier, p: "gemini" | "openai"): string {
-  if (p === "gemini") return tier === "gpt-5.4" ? env("GEMINI_MODEL_MAIN", "gemini-3.5-flash-lite") : env("GEMINI_MODEL_MINI", "gemini-3.5-flash-lite");
+  if (p === "gemini") return tier === "gpt-5.4" ? env("GEMINI_MODEL_MAIN", "gemini-3.5-flash") : env("GEMINI_MODEL_MINI", "gemini-3.5-flash");
   return tier === "gpt-5.4" ? env("OPENAI_MODEL_MAIN", "gpt-5.4") : env("OPENAI_MODEL_MINI", "gpt-5.4-mini");
 }
 
-async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 90_000) {
+class ProviderError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+// 40 s keeps a slow reply (plus one retry for short calls) inside Vercel's 60 s function limit.
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 40_000) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   const text = await r.text();
-  if (!r.ok) throw new Error(`AI provider HTTP ${r.status}: ${text.slice(0, 300)}`);
+  if (!r.ok) throw new ProviderError(r.status, `AI provider HTTP ${r.status}: ${text.slice(0, 300)}`);
   return JSON.parse(text);
 }
 
@@ -28,11 +34,18 @@ async function geminiText(system: string, text: string, image?: string, model = 
   if (!key) throw new HttpError(503, "AI is not configured.");
   const parts: unknown[] = [{ text }];
   if (image) parts.push({ inline_data: { mime_type: "image/jpeg", data: image } });
-  const data = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { "x-goog-api-key": key }, {
+  const call = (m: string) => postJson(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { "x-goog-api-key": key }, {
     system_instruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts }],
-    generationConfig: { responseMimeType: "application/json" },
+    generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
   });
+  let data;
+  try { data = await call(model); }
+  catch (e) {
+    // Model retired or not offered to this key: use the fallback model instead of failing the user.
+    if (e instanceof ProviderError && (e.status === 404 || e.status === 400) && model !== GEMINI_FALLBACK()) data = await call(GEMINI_FALLBACK());
+    else throw e;
+  }
   return (data.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
 }
 
@@ -56,10 +69,23 @@ export function setAiTextForTests(fn: typeof aiText) {
   aiText = fn;
 }
 
-/** Run a single LLM call and parse the first JSON object/array from the reply (same as the old ai_json). */
-export async function aiJson(system: string, text: string, opts: { image?: string; model?: Tier } = {}): Promise<any> {
-  const full = (await aiText(system, text, opts.image, opts.model ?? "gpt-5.4")).trim();
-  const m = full.match(/[[{][\s\S]*[\]}]/);
+function parseJson(full: string): any {
+  const m = full.trim().match(/[[{][\s\S]*[\]}]/);
   if (!m) throw new Error("AI returned no JSON");
   return JSON.parse(m[0]);
+}
+
+/** Run an LLM call and parse the first JSON object/array from the reply. One retry on unusable output, rate limits
+ *  and provider hiccups, so a single bad reply doesn't reach the user as "Buddy couldn't understand that". */
+export async function aiJson(system: string, text: string, opts: { image?: string; model?: Tier; retries?: number } = {}): Promise<any> {
+  let last: unknown;
+  for (let attempt = 0; attempt <= (opts.retries ?? 1); attempt++) {
+    try { return parseJson(await aiText(system, text, opts.image, opts.model ?? "gpt-5.4")); }
+    catch (e) {
+      last = e;
+      const retryable = !(e instanceof ProviderError) || e.status === 429 || e.status >= 500;
+      if (!retryable || (e as Error)?.name === "TimeoutError") break;
+    }
+  }
+  throw last;
 }

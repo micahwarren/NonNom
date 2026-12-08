@@ -131,7 +131,13 @@ test("free AI limit and AI failure", async () => {
   const r = await call("POST", "/food/describe", { token: t, body: { text: "two eggs" } });
   assert.equal(r.status, 402);
   const t2 = account("food4b@x.com");
-  aiReplies.push("no json here");
+  // One unusable reply is retried automatically...
+  aiReplies.push("no json here", '{"items": [{"name": "Egg", "serving_label": "2 eggs", "protein_g": 12, "carbs_g": 1, "fat_g": 10}]}');
+  const ok = await call("POST", "/food/describe", { token: t2, body: { text: "two eggs" } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.items[0].calories, 142); // filled in from the macros when the model leaves calories out
+  // ...two in a row is a real failure.
+  aiReplies.push("no json here", "still no json");
   const f = await call("POST", "/food/describe", { token: t2, body: { text: "two eggs" } });
   assert.equal(f.status, 502);
   const [{ n }] = await db.sql`select count(*)::int n from ai_usage a join profiles p on p.id = a.user_id where p.email = 'food4b@x.com' and a.status = 'error'`;
@@ -153,25 +159,33 @@ test("search: USDA + Open Food Facts, normalized and cached", async () => {
     ] } };
     return { status: 404, body: {} };
   };
+  aiReplies.push(JSON.stringify({ items: [
+    { name: "Peanut Butter Cup", brand: "Reese's", serving_label: "2 cups", serving_g: 42, calories: 210, protein_g: 5, carbs_g: 24, fat_g: 13, sodium_mg: 150 },
+    { name: "Nothing", calories: 0 },
+  ] }));
   const r = await call("GET", "/food/search?q=%20Peanut%20", { token: t });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.data.providers, ["usda", "openfoodfacts"]);
+  assert.deepEqual(r.data.providers, ["nom_ai", "usda", "openfoodfacts"]);
   assert.equal(r.data.cached, false);
   assert.equal(r.data.usda_enabled, false);
-  assert.deepEqual(r.data.results.map((x: any) => x.name), ["Apple, Raw", "Peanut Butter, Smooth", "Crunchy PB"]);
+  // Ranked by match: AI restaurant/brand item first, foods without the word last, zero-calorie items dropped.
+  assert.deepEqual(r.data.results.slice(0, 2).map((x: any) => x.name), ["Peanut Butter Cup", "Peanut Butter, Smooth"]);
+  assert.deepEqual(r.data.results.slice(2).map((x: any) => x.name).sort(), ["Apple, Raw", "Crunchy PB"]);
+  const ai = r.data.results[0];
+  assert.deepEqual([ai.provider, ai.brand, ai.data_source, ai.serving_label, ai.per_serving.calories, ai.per_serving.fat_g], ["nom_ai", "Reese's", "ai_estimate", "2 cups", 210, 13]);
   const pb = r.data.results[1];
   assert.equal(pb.brand, "Jif");
   assert.equal(pb.serving_label, "2 Tbsp");
   assert.deepEqual(pb.per_serving, { calories: 188, protein_g: 7.2, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 136.3 });
-  assert.equal(r.data.results[0].serving_label, "100 g");
-  const off = r.data.results[2];
+  assert.equal(r.data.results.find((x: any) => x.name === "Apple, Raw").serving_label, "100 g");
+  const off = r.data.results.find((x: any) => x.name === "Crunchy PB");
   assert.deepEqual([off.provider, off.brand, off.serving_label, off.per_100g.sodium_mg, off.per_serving.calories, off.barcode], ["openfoodfacts", "Brand A", "30 g", 400, 180, "123456"]);
   assert.ok(fetched.some(u => u.includes("dataType=Foundation&dataType=SR+Legacy&dataType=Branded")));
 
   const n = fetched.length;
   const again = await call("GET", "/food/search?q=peanut", { token: t });
   assert.equal(again.data.cached, true);
-  assert.equal(again.data.results.length, 3);
+  assert.equal(again.data.results.length, 4);
   assert.equal(fetched.length, n);
 
   assert.equal((await call("GET", "/food/search?q=a", { token: t })).status, 422);
