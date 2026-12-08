@@ -1,13 +1,13 @@
 """Terms of Service and Privacy Policy, generated from an audit of what NomNom actually does.
 
-Bracketed items like Nom Apps LLC are placeholders the app owner must supply. Both documents should be reviewed by a
+Bracketed items like [CONTACT EMAIL] are placeholders the app owner must supply. Both documents should be reviewed by a
 qualified attorney before public launch. Bump the version date when text changes materially; users are re-prompted to accept.
 """
 
 TERMS_VERSION = "2026-06-01"
 PRIVACY_VERSION = "2026-06-01"
 
-PLACEHOLDERS = ["Nom Apps LLC", "[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"]
+PLACEHOLDERS = ["[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"]
 
 _MIN_AGE = "[MINIMUM AGE — recommended 16, or 13 with parental consent; 18 in regions that restrict weight-related apps for minors]"
 
