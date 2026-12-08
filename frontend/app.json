@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "NomNom",
-    "slug": "frontend",
+    "slug": "nomnom",
     "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -86,6 +86,7 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "owner": "nom-apps-llc"
   }
 }

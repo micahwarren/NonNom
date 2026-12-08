@@ -1,0 +1,76 @@
+name: TestFlight on a hosted Mac
+
+# Manual only (Actions > TestFlight on a hosted Mac > Run workflow). macOS minutes count against the
+# repository owner's Actions allowance, so check it first.
+# Needs one repository secret: EXPO_TOKEN (expo.dev > Account settings > Access tokens).
+# The app's EXPO_PUBLIC_* values come from the EAS "production" environment, and signing uses the
+# credentials EAS already stores for com.nomappsllc.nomnom (run `eas credentials` once to set them up).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nomnom-testflight-release
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      CI: "1"
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check release credentials
+        shell: bash
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN repository Actions secret before running this workflow."
+            exit 1
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - name: Check hosted Mac tools
+        shell: bash
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          pod --version
+          fastlane --version
+      - run: yarn install --frozen-lockfile
+      - run: yarn typecheck
+      - name: Build and sign the iPhone app on this Mac
+        shell: bash
+        run: |
+          npx --yes eas-cli@26.0.0 build \
+            --platform ios \
+            --profile testflight \
+            --local \
+            --freeze-credentials \
+            --non-interactive \
+            --output "$RUNNER_TEMP/nomnom.ipa"
+      - name: Keep the signed app for one day
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        continue-on-error: true
+        with:
+          name: nomnom-testflight-ipa
+          path: ${{ runner.temp }}/nomnom.ipa
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload to TestFlight
+        run: |
+          npx --yes eas-cli@26.0.0 submit \
+            --platform ios \
+            --profile testflight \
+            --path "$RUNNER_TEMP/nomnom.ipa" \
+            --non-interactive
