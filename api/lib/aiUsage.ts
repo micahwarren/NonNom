@@ -40,11 +40,15 @@ export async function aiStart(user: { id: string; plan?: string }, usageType: st
     if (!isPremium(user)) {
       const limit = freeAiLimits()[usageType] ?? 3;
       const [start, end] = dayBounds(localToday(tz, at), tz);
-      const [{ today, day }] = await tx<{ today: number; day: number }[]>`select
-          count(*) filter (where created_at >= ${start} and created_at < ${end})::int as today,
-          count(*) filter (where created_at > ${new Date(at.getTime() - 86_400_000)})::int as day
-        from ai_usage where user_id = ${user.id} and type = ${usageType} and status in ('ok', 'pending')`;
-      if (today >= limit || day >= limit * 2)
+      // A discarded (refunded) photo scan still returned its result, so only the first refund of the day is free;
+      // otherwise "scan, discard, log the items by hand" would give unlimited scans.
+      const [{ today, day, refunded }] = await tx<{ today: number; day: number; refunded: number }[]>`select
+          count(*) filter (where status in ('ok', 'pending') and created_at >= ${start} and created_at < ${end})::int as today,
+          count(*) filter (where status in ('ok', 'pending', 'refunded') and created_at > ${new Date(at.getTime() - 86_400_000)})::int as day,
+          count(*) filter (where status = 'refunded' and created_at >= ${start} and created_at < ${end})::int as refunded
+        from ai_usage where user_id = ${user.id} and type = ${usageType}`;
+      const used = today + Math.max(0, refunded - 1);
+      if (used >= limit || day >= limit * 2)
         throw new HttpError(402, `You've used your ${limit} free ${usageType.replaceAll("_", " ")}s for today. Premium removes daily usage limits.`);
     }
     await tx`insert into ai_usage (id, user_id, type, status, meta, created_at) values (${id}, ${user.id}, ${usageType}, 'pending', '{}'::jsonb, ${at})`;

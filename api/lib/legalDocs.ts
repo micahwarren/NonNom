@@ -51,8 +51,7 @@ export const TERMS: Record<string, any> = {
     {
       "h": "6. Estimated nutrition information and AI features",
       "p": [
-        "Nutrition values come from third-party databases (USDA FoodData Central and Open Food Facts), from manufacturers via barcodes, from your own manual entries, and from artificial-intelligence estimates when you scan a photo, describe a meal in words, or ask \"What should I eat?\". AI output is clearly labelled as an estimate. AI can misidentify foods, portions and ingredients; you must review and correct results before relying on them.",
-        "Meal suggestions consider the dietary preferences and allergies you entered, but they are generated automatically and may still contain ingredients you should avoid. You are solely responsible for checking ingredients and allergens. Free accounts have daily limits on AI features; limits are shown in the app and may change."
+        "Nutrition values come from third-party databases (USDA FoodData Central and Open Food Facts), from manufacturers via barcodes, from your own manual entries, and from artificial-intelligence estimates when you scan a photo, describe a meal in words, or search for a food that isn't in those databases (such as a restaurant dish). AI output is clearly labelled as an estimate. AI can misidentify foods, portions and ingredients; you must review and correct results before relying on them.",
       ]
     },
     {
@@ -111,7 +110,7 @@ export const TERMS: Record<string, any> = {
     {
       "h": "15. Third-party services",
       "p": [
-        "The Service relies on third parties, including: Supabase (accounts and sign-in emails, database hosting and private storage of meal photos), Vercel (hosting of the NomNom server), Google Gemini models (food photo recognition, meal descriptions, meal suggestions and interpretation of free-text feeling check-ins), USDA FoodData Central and Open Food Facts (food data), RevenueCat together with the Apple App Store and Google Play (subscriptions and payments), and Expo together with Apple and Google push-notification services (notifications). Their availability and accuracy are outside our control, and their own terms may apply to you."
+        "The Service relies on third parties, including: Supabase (accounts and sign-in emails, database hosting and private storage of meal photos), Vercel (hosting of the NomNom server), Google Gemini models (food photo recognition, meal descriptions, food search and interpretation of free-text feeling check-ins), USDA FoodData Central and Open Food Facts (food data), RevenueCat together with the Apple App Store and Google Play (subscriptions and payments), and Expo together with Apple and Google push-notification services (notifications). Their availability and accuracy are outside our control, and their own terms may apply to you."
       ]
     },
     {
@@ -168,7 +167,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "1. Information you give us",
       "p": [
-        "Account: email address, password (stored only as a salted Argon2 hash — we cannot read it), display name, username, custom Nom name, optional invite code, and the version/date of the Terms and Privacy Policy you accepted.",
+        "Account: email address, password (stored only as a salted one-way hash — we cannot read it), display name, username, custom Nom name, optional invite code, and the version/date of the Terms and Privacy Policy you accepted.",
         "Profile and goals: goal (lose, maintain, gain, improve), age, sex (optional), height, current weight, starting weight, goal weight, weekly pace, activity level, dietary preference, allergies, and preferred units. From these we calculate calorie, protein, carbohydrate, fat, fiber and water targets, which you can edit.",
         "Nutrition logs: foods you log (name, brand, serving, quantity, meal, nutrients, source, barcode), water entries, exercise entries (activity, duration, estimated calories burned), body-weight entries, and saved meals.",
         "Meal photos: if you use photo scanning, the photo is sent for AI analysis and stored privately in your account so it can be shown next to that log entry.",
@@ -183,7 +182,7 @@ export const PRIVACY: Record<string, any> = {
       "p": [
         "Device and app data: your device's time-zone offset (so \"today\" is calculated correctly), platform (iOS/Android/web), app version, and a device push-notification token if you enable notifications.",
         "Usage analytics: first-party event names (for example \"food_logged\", \"water_logged\", \"paywall_viewed\") with limited properties, stored in our own database. We deliberately strip body weight and calorie values from analytics events and we do not use third-party advertising or analytics SDKs.",
-        "AI usage counts: how many AI scans, descriptions and suggestions you used each day, to enforce free-tier limits.",
+        "AI usage counts: how many AI scans, descriptions and searches you used each day, to enforce free-tier limits.",
         "Server logs: standard request logs (timestamps, endpoints, status codes, errors) kept for security and debugging. We avoid writing food, weight or feeling content into logs.",
         "Cookies: the mobile app does not use cookies. The web preview stores your session token and appearance preference in local device storage only."
       ]
@@ -198,7 +197,7 @@ export const PRIVACY: Record<string, any> = {
       "h": "4. How we use information",
       "p": [
         "To run the Service: authenticate you, calculate targets, show your logs, charts, streaks, Nom reactions, widgets and weekly reports.",
-        "To provide AI features you request: identify foods in a photo, parse typed meals, suggest meals that fit your remaining targets and stated diet/allergies, and map a free-text feeling note to standard states when keyword matching fails.",
+        "To provide AI features you request: identify foods in a photo, parse typed meals, estimate foods you search for, and map a free-text feeling note to standard states when keyword matching fails.",
         "To operate subscriptions: confirm your Premium entitlement and unlock premium features.",
         "To send notifications you opted into: meal, water and streak reminders (scheduled on your device) and push notifications about friend activity and achievements (sent through our push provider).",
         "To keep the Service safe: prevent abuse, enforce limits, debug errors, and respond to support requests.",
@@ -210,7 +209,7 @@ export const PRIVACY: Record<string, any> = {
       "p": [
         "Supabase — hosts the NomNom database and private photo storage, manages accounts and sends sign-up and password-reset emails (through our email delivery provider).",
         "Vercel — runs the NomNom server that the app talks to.",
-        "Google (Gemini API) — receives meal photos, typed meal descriptions, your remaining nutrition targets, dietary preferences, allergies, today's food names and free-text feeling notes only when you use those features. We do not send your name, email or identifiers. We use Google's paid API service, under which Google does not use this content to train its models; provider terms govern retention.",
+        "Google (Gemini API) — receives meal photos, typed meal descriptions, food search text and free-text feeling notes only when you use those features. We do not send your name, email or identifiers. We use Google's paid API service, under which Google does not use this content to train its models; provider terms govern retention.",
         "USDA FoodData Central and Open Food Facts — receive only the search text or barcode you look up, not your identity.",
         "RevenueCat, Apple App Store and Google Play — process subscription purchases. RevenueCat receives an anonymous app user ID equal to your NomNom account ID and purchase receipts; Apple/Google hold your payment details, which we never see.",
         "Expo push service, Apple Push Notification service and Firebase Cloud Messaging — receive your device token and the notification text in order to deliver notifications you enabled.",
@@ -233,7 +232,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "8. Security",
       "p": [
-        "All traffic uses HTTPS. Passwords are hashed with Argon2. API access requires a signed session token and every request is scoped to your own account. Meal photos are private and served only with your session. Widgets receive only your Nom name, current Nom appearance, and today's calorie and protein numbers — never your password, session token or history. No system is perfectly secure; contact [PRIVACY CONTACT EMAIL] if you suspect a problem."
+        "All traffic uses HTTPS. Passwords are stored only as salted one-way hashes. API access requires a signed session token and every request is scoped to your own account. Meal photos are private and served only with your session. Widgets receive only your Nom name, current Nom appearance, and today's calorie and protein numbers — never your password, session token or history. No system is perfectly secure; contact [PRIVACY CONTACT EMAIL] if you suspect a problem."
       ]
     },
     {

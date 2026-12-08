@@ -191,7 +191,7 @@ test("analytics events drop sensitive props", async () => {
 test("files: owner only, via ?token=", async () => {
   const a = await newUser();
   const b = await newUser();
-  const path = `nomnom/uploads/${a.id}/photo.jpg`;
+  const path = `nomnom/uploads/${a.id}/11111111-2222-3333-4444-555555555555.jpg`;
   objects.set(path, { data: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" });
   const { dispatch } = await import("../lib/router");
   let res = await dispatch(new Request(`http://t/api/files/${path}?token=${encodeURIComponent(a.token)}`));
@@ -201,10 +201,15 @@ test("files: owner only, via ?token=", async () => {
   assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [1, 2, 3]);
   res = await dispatch(new Request(`http://t/api/files/${path}?token=${encodeURIComponent(b.token)}`));
   assert.equal(res.status, 404);
-  res = await dispatch(new Request(`http://t/api/files/nomnom/uploads/${a.id}/missing.jpg?token=${encodeURIComponent(a.token)}`));
+  res = await dispatch(new Request(`http://t/api/files/nomnom/uploads/${a.id}/99999999-2222-3333-4444-555555555555.jpg?token=${encodeURIComponent(a.token)}`));
   assert.deepEqual([res.status, (await res.json()).detail], [404, "Image not found"]);
   res = await dispatch(new Request(`http://t/api/files/${path}`));
   assert.equal(res.status, 401);
+  // Path tricks that would reach another object in the bucket are refused.
+  for (const trick of [`nomnom/uploads/${b.id}/x.jpg%3F%2Fuploads%2F${a.id}%2F`, `nomnom/uploads/${a.id}/x%2F..%2F..%2F${b.id}%2F${"0".repeat(8)}.jpg`]) {
+    res = await dispatch(new Request(`http://t/api/files/${trick}?token=${encodeURIComponent(a.token)}`));
+    assert.equal(res.status, 404);
+  }
 });
 
 test("dev advance-day is off unless ENABLE_DEV_TOOLS=true", async () => {

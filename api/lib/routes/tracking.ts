@@ -375,7 +375,8 @@ post("/analytics/events", async ({ user, body }) => {
   const now = nowUtc();
   const rows = (events as Row[]).filter(e => e.name).map(e => ({
     id: newId(now), user_id: u.id, name: String(e.name).slice(0, 60),
-    props: json(Object.fromEntries(Object.entries(isObj(e.props) ? e.props : {}).filter(([k]) => k !== "weight" && k !== "calories"))),
+    props: json(Object.fromEntries(Object.entries(isObj(e.props) ? e.props : {}).filter(([k]) => k !== "weight" && k !== "calories")
+      .slice(0, 20).map(([k, x]) => [k.slice(0, 40), typeof x === "string" ? x.slice(0, 200) : typeof x === "number" || typeof x === "boolean" ? x : null]))),
     client_ts: e.ts == null ? null : typeof e.ts === "string" ? e.ts : JSON.stringify(e.ts),
     created_at: now,
   }));
@@ -391,7 +392,8 @@ get("/files/*path", async ({ user, params }) => {
   const u = await user();
   const path = params.path;
   const [doc] = await sql()`select 1 from food_logs where image_path = ${path} and user_id = ${u.id} limit 1`;
-  if (!doc && !/^[a-z0-9_-]+\/uploads\/[0-9a-f]{24}\//.test(path)) throw new HttpError(404, "Not found");
+  // Only well-formed photo paths ("<app>/uploads/<id>/<uuid>.jpg"): no "..", "?", "%" or other tricks reach storage.
+  if (!/^[a-z0-9_-]+\/uploads\/[0-9a-f]{24}\/[0-9a-f-]{36}\.jpg$/.test(path)) throw new HttpError(404, "Not found");
   if (!doc && path.split("/")[2] !== u.id) throw new HttpError(404, "Not found");
   let obj;
   try { obj = await getObject(path); }

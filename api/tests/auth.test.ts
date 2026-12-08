@@ -94,12 +94,13 @@ test("notifications, privacy, entitlement", async () => {
 test("DELETE /me removes data, photos and the login", async () => {
   const t = account("d@x.com");
   const me = (await call("GET", "/auth/me", { token: t })).data;
-  await db.sql`insert into food_logs (id, user_id, name, image_path) values ('65b000000000000000000009', ${me.id}, 'Toast', 'nomnom/uploads/x/1.jpg')`;
-  objects.set("nomnom/uploads/x/1.jpg", { data: new Uint8Array([1]), contentType: "image/jpeg" });
+  const photo = `nomnom/uploads/${me.id}/11111111-2222-3333-4444-555555555555.jpg`;
+  await db.sql`insert into food_logs (id, user_id, name, image_path) values ('65b000000000000000000009', ${me.id}, 'Toast', ${photo})`;
+  objects.set(photo, { data: new Uint8Array([1]), contentType: "image/jpeg" });
   const r = await call("DELETE", "/me", { token: t });
   assert.deepEqual(r.data, { deleted: true });
   assert.equal((await db.sql`select 1 from profiles where id = ${me.id}`).length, 0);
   assert.equal((await db.sql`select 1 from food_logs where user_id = ${me.id}`).length, 0);
-  assert.equal(objects.has("nomnom/uploads/x/1.jpg"), false);
+  assert.equal(objects.has(photo), false);
   assert.equal(deletedAuth.length, 1);
 });

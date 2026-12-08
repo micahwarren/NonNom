@@ -124,6 +124,21 @@ test("photo scan: analyze, log with the scan, refund rules", async () => {
   assert.deepEqual((await call("POST", "/food/photo/analyze", { token: t, body: { image_base64: "abc" } })).data, { detail: "Invalid image data" });
 });
 
+test("scan-and-discard can't be looped for free scans", async () => {
+  const t = account("food3loop@x.com");
+  const img = "data:image/jpeg;base64," + Buffer.from("fake-jpeg").toString("base64");
+  const statuses: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    aiReplies.push('{"items": [{"name": "Rice", "calories": 200}]}');
+    const a = await call("POST", "/food/photo/analyze", { token: t, body: { image_base64: img } });
+    statuses.push(a.status);
+    if (a.status === 200) await call("POST", `/food/photo/${a.data.scan_id}/discard`, { token: t });
+  }
+  // The first discard of the day is free; after that discards count, so the 3 free scans run out.
+  assert.deepEqual(statuses, [200, 200, 200, 200, 402, 402]);
+  aiReplies.length = 0;
+});
+
 test("free AI limit and AI failure", async () => {
   const t = account("food4@x.com");
   for (let i = 0; i < 3; i++) {

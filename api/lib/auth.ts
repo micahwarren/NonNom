@@ -36,15 +36,16 @@ export async function currentUser(req: Request, url: URL): Promise<User> {
   const header = req.headers.get("authorization") ?? "";
   const m = header.match(/^bearer\s+(.+)$/i);
   // Images load via <Image source={uri}>, which can't set headers, so /files also accepts ?token=.
-  const token = m?.[1] ?? (url.pathname.includes("/files/") ? url.searchParams.get("token") : null);
+  const token = m?.[1] ?? (url.pathname.startsWith("/api/files/") ? url.searchParams.get("token") : null);
   if (!token) throw unauthorized();
   const authUser = await verifyToken(token).catch(e => { if (e instanceof HttpError) throw e; return null; });
   if (!authUser) throw unauthorized();
   return ensureProfile(authUser);
 }
 
-export function usernameBase(email: string) {
-  return (email.split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 14)) || "buddy";
+// Usernames and default names are public in friend search, so they never come from the email address.
+export function usernameBase(_email: string) {
+  return "nom";
 }
 
 /** Finds the NomNom profile for a Supabase account, linking a migrated profile by email or creating a new one. */
@@ -67,11 +68,11 @@ export async function ensureProfile(au: AuthUser): Promise<User> {
   const meta = au.user_metadata ?? {};
   const now = nowUtc();
   const id = newId(now);
-  const name = String(meta.name ?? "").trim().slice(0, 60) || email.split("@")[0];
+  const name = String(meta.name ?? "").trim().slice(0, 60) || "Nom friend";
   const legal = meta.terms_version && meta.privacy_version
     ? { terms_version: String(meta.terms_version), privacy_version: String(meta.privacy_version), accepted_at: String(meta.accepted_at ?? now.toISOString()) }
     : null;
-  const username = `${usernameBase(email)}${Math.floor(now.getTime() / 1000) % 10000}`;
+  const username = `${usernameBase(email)}${100000 + Math.floor(Math.random() * 900000)}`;
   try {
     const [created] = await db<User[]>`insert into profiles ${db({
       id, auth_user_id: au.id, email, name, username, plan: "free",

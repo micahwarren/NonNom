@@ -12,8 +12,11 @@ export async function redeemInvite(newUser: User, code: string): Promise<boolean
   const [blocked] = await db`select 1 from blocks where (blocker = ${ref.id} and blocked = ${newUser.id}) or (blocker = ${newUser.id} and blocked = ${ref.id})`;
   if (blocked) return false;
   const now = nowUtc();
-  await db`insert into referrals (id, referrer_id, invitee_id, code, created_at, reward_granted)
-    values (${newId(now)}, ${ref.id}, ${newUser.id}, ${code}, ${now}, false) on conflict (invitee_id) do nothing`;
+  // One invite per person: the friendship is only made when this redemption is the one that created the referral, so
+  // firing many codes at once can't friend lots of people.
+  const fresh = await db`insert into referrals (id, referrer_id, invitee_id, code, created_at, reward_granted)
+    values (${newId(now)}, ${ref.id}, ${newUser.id}, ${code}, ${now}, false) on conflict (invitee_id) do nothing returning id`;
+  if (!fresh.length) return false;
   await db`insert into friendships (id, users, pair_key, requester, status, via, created_at, accepted_at)
     values (${newId(now)}, ${[ref.id, newUser.id]}, ${pairKey(ref.id, newUser.id)}, ${ref.id}, 'accepted', 'invite', ${now}, ${now})
     on conflict (pair_key) do update set status = 'accepted', accepted_at = excluded.accepted_at, via = 'invite'`;

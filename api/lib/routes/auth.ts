@@ -30,8 +30,8 @@ function parseProfile(b: Body): Record<string, any> {
   set("pace_lb_per_week", v.optNum(b, "pace_lb_per_week", { min: 0.25, max: 2 }));
   set("diet", v.optStr(b, "diet", { max: 40 }));
   if ("allergies" in b) {
-    const a = b.allergies == null ? null : v.list(b, "allergies");
-    if (a && a.some(x => typeof x !== "string")) invalid("allergies", "Input should be a valid string");
+    const a = b.allergies == null ? null : v.list(b, "allergies", { max: 20 });
+    if (a && a.some(x => typeof x !== "string" || x.length > 40)) invalid("allergies", "Input should be a short string");
     out.allergies = a;
   }
   set("units", v.optOneOf(b, "units", UNITS));
@@ -209,7 +209,8 @@ del("/me", async ({ user }) => {
     await tx`update referrals set referrer_id = null, anonymized = true where referrer_id = ${u.id}`;
     await tx`delete from profiles where id = ${u.id}`; // logs, check-ins, posts, push tokens etc. cascade
   });
-  const paths = photos.map(r => r.p).filter(Boolean);
+  const own = new RegExp(`^[a-z0-9_-]+/uploads/${u.id}/`);
+  const paths = photos.map(r => r.p).filter(p => p && own.test(p) && !p.includes(".."));
   if (paths.length) await removeObjects(paths).catch(e => log.warn("photo cleanup failed", e));
   if (u.auth_user_id) {
     const { error } = await supabaseAdmin().auth.admin.deleteUser(u.auth_user_id);
