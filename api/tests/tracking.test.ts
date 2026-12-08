@@ -126,31 +126,6 @@ const meal = (name: string, calories = 500) => ({
   recipe: ["Cook", "Serve", "Eat"],
 });
 
-test("feed me: suggestions, one corrected retry, 502 on bad AI output, free limit", async () => {
-  const { token } = await newUser();
-  aiReplies.push(JSON.stringify({ suggestions: [meal("Bowl"), meal("Wrap"), meal("Salad")] }));
-  let r = await call("POST", "/ai/feed-me", { token, body: {} });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.suggestions.length, 3);
-  assert.equal(r.data.data_source, "ai_estimate");
-  assert.equal(r.data.remaining.calories, 2000);
-
-  aiReplies.push(JSON.stringify({ suggestions: [{ name: "Bad" }] }), JSON.stringify({ suggestions: [meal("Fixed")] }));
-  r = await call("POST", "/ai/feed-me", { token, body: { exclude: ["Bowl"] } });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.suggestions[0].name, "Fixed");
-
-  r = await call("POST", "/ai/feed-me", { token, body: {} }); // 2 free per day by default
-  assert.equal(r.status, 402);
-
-  const other = await newUser();
-  aiReplies.push(JSON.stringify({ suggestions: [] }), JSON.stringify({ suggestions: [] }));
-  r = await call("POST", "/ai/feed-me", { token: other.token, body: {} });
-  assert.equal(r.status, 502);
-  const usage = await db.sql`select status from ai_usage where user_id = ${other.id}`;
-  assert.deepEqual(usage.map(u => u.status), ["error"]);
-});
-
 test("saved meals: save, list, log (streak + reaction), delete", async () => {
   const { token, id } = await newUser();
   let r = await call("POST", "/saved-meals", { token, body: { ...meal("Bowl"), ingredients: [{ item: "x".repeat(100), amount: 3 }] } });

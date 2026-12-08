@@ -1,16 +1,13 @@
-// Water, weight, exercise, summaries, progress, weekly report, Feed Me, saved meals, Buddy cosmetics, achievements,
+// Water, weight, exercise, summaries, progress, weekly report, saved meals, Nom cosmetics, achievements,
 // analytics, meal photos and dev tools (ported from routes_tracking.py; same paths, inputs and responses).
 import {
-  HttpError, MEALS, addDays, dayBounds, env, inferMeal, json, localNow, localToday, log, newId, nowUtc, oid,
+  HttpError, MEALS, addDays, dayBounds, env, inferMeal, json, localToday, log, newId, nowUtc, oid,
   parseDay, pyInt, pyIso, pyRound, sql, toLocalDay,
 } from "../core";
 import { del, get, invalid, post, qInt, v } from "../router";
 import { reloadUser, type User } from "../auth";
-import { aiJson } from "../ai";
-import { aiGate, aiRecord, isPremium } from "../aiUsage";
-import { MealSuggestionError, cleanSuggestions } from "../mealSuggestions";
+import { isPremium } from "../aiUsage";
 import { reactToLog } from "../buddyReactions";
-import { pyFloatStr } from "../pyfmt";
 import {
   ACHIEVEMENTS, COSMETICS, COSMETIC_BY_ID, SCORE_EXPLANATION, buildDaySummary, checkAchievements, cosmeticAvailable,
   effectiveStreak, equippedFor, freezeStatus, touchStreak, userTargets,
@@ -237,7 +234,7 @@ get("/reports/weekly", async ({ user, query, tz }) => {
     if (a.protein_goal_days >= 4) insights.push(`You hit your protein target ${a.protein_goal_days} times. That's consistency.`);
     if (a.water_goal_days) insights.push(`Water goal reached on ${a.water_goal_days} day${a.water_goal_days !== 1 ? "s" : ""}.`);
     else if (a.days_logged >= 3) insights.push("Hydration was the quiet spot this week. Small top-ups add up.");
-    if (a.days_logged >= 6) insights.push(`${a.days_logged} days logged. Buddy noticed.`);
+    if (a.days_logged >= 6) insights.push(`${a.days_logged} days logged this week.`);
   }
   const weekStart = thisW.length ? thisW[0].date : localToday(tz);
   return {
@@ -246,63 +243,7 @@ get("/reports/weekly", async ({ user, query, tz }) => {
   };
 });
 
-// --- Feed Me (AI meal suggestions) -------------------------------------------
-export const FEED_SYSTEM =
-  "You are a practical nutrition assistant. Given what the user has left for today, suggest 3 realistic meals or snacks that fit. " +
-  "Respond ONLY with JSON: {\"suggestions\": [{\"name\": str, \"description\": str (<=18 words), \"reason\": str (<=20 words, reference the remaining targets), " +
-  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number, \"servings\": int (usually 1), " +
-  "\"ingredients\": [{\"item\": str (ingredient name ONLY, e.g. 'cooked chicken breast' — never repeat the amount here), \"amount\": str (exact measurement with units, e.g. '6 oz (170 g)', '1 cup (185 g)', '1 tbsp (15 ml)')}] (3-10 items), " +
-  "\"recipe\": [str, str, ...] (3-6 short steps that reference the measured amounts)}]}. " +
-  "Calories and macros must be consistent with the listed ingredient amounts (use USDA-typical values; 4 kcal/g protein & carbs, 9 kcal/g fat). " +
-  "All four nutrition numbers are REQUIRED and are PER SERVING, never daily remaining values. Never return missing or all-zero meal macros. " +
-  "Ingredient amounts describe the full recipe; divide totals by servings for per-serving nutrition. " +
-  "Respect dietary preferences and allergies strictly. No medical claims.";
-
-/** Python's max(0, x) printed with str(): 0 when x <= 0, else x as Python would print it. */
-const pyMax0 = (x: number, isFloat: boolean) => (x > 0 ? (isFloat ? pyFloatStr(x) : String(x)) : "0");
-
-post("/ai/feed-me", async ({ user, body, tz }) => {
-  const u = await user();
-  const b = await body();
-  const exclude = v.list(b, "exclude", { max: 12, default: [] });
-  if (exclude.some(x => typeof x !== "string")) invalid("exclude", "Input should be a valid string");
-  await aiGate(u, "meal_recommendation", tz);
-  const s = await buildDaySummary(u, localToday(tz), tz);
-  const t = s.targets;
-  const left = {
-    calories: pyRound(t.calories - s.calories_in + s.calories_burned, 1), protein_g: pyRound(t.protein_g - s.protein_g),
-    carbs_g: pyRound(t.carbs_g - s.carbs_g), fat_g: pyRound(t.fat_g - s.fat_g),
-  };
-  const [start, end] = dayBounds(localToday(tz), tz);
-  const eaten = (await sql()<Row[]>`select name from food_logs where user_id = ${u.id} and logged_at >= ${start} and logged_at < ${end} order by id limit 15`).map(f => f.name);
-  const prof: Row = u.profile || {};
-  const hour = localNow(tz).getUTCHours();
-  const prompt =
-    `Remaining today: ${pyMax0(left.calories, true)} kcal, ${pyMax0(left.protein_g, false)}g protein, ${pyMax0(left.carbs_g, false)}g carbs, ${pyMax0(left.fat_g, false)}g fat. ` +
-    `Local time: ${hour}:00. Goal: ${prof.goal ?? "maintain"}. Diet: ${prof.diet || "no preference"}. ` +
-    `Allergies: ${(prof.allergies || []).join(", ") || "none"}. Already eaten today: ${eaten.join(", ") || "nothing yet"}. ` +
-    `Avoid suggesting: ${(exclude as string[]).join(", ") || "nothing"}. ` +
-    (left.calories < 250 ? "Calories remaining are very low; suggest light snacks under 200 kcal." : "");
-  let sugg;
-  try {
-    let parsed = await aiJson(FEED_SYSTEM, prompt, { model: "gpt-5.4-mini" });
-    try {
-      sugg = cleanSuggestions(parsed);
-    } catch (bad) {
-      if (!(bad instanceof MealSuggestionError || bad instanceof TypeError)) throw bad;
-      log.warn("Invalid meal nutrition; requesting one corrected response:", (bad as Error).message);
-      const correction = prompt + "\nYour previous response had invalid nutrition. Return corrected complete meals with all four per-serving nutrition numbers and measured ingredients. Previous response: " + JSON.stringify(parsed).slice(0, 10000);
-      parsed = await aiJson(FEED_SYSTEM, correction, { model: "gpt-5.4-mini" });
-      sugg = cleanSuggestions(parsed);
-    }
-  } catch (e) {
-    log.error("feed-me failed", e);
-    await aiRecord(u, "meal_recommendation", "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
-    throw new HttpError(502, "Buddy couldn't validate this meal's nutrition. Please try again. This attempt won't count toward your free limit.");
-  }
-  await aiRecord(u, "meal_recommendation", "ok", { n: sugg.length });
-  return { remaining: left, suggestions: sugg, data_source: "ai_estimate", restaurants_available: false };
-});
+// "What should I eat?" (POST /ai/feed-me) was removed from the app and the API.
 
 // --- saved meals (favorite Feed Me suggestions, one-tap re-log) --------------
 function savedOut(d: Row) {
@@ -450,7 +391,8 @@ get("/files/*path", async ({ user, params }) => {
   const u = await user();
   const path = params.path;
   const [doc] = await sql()`select 1 from food_logs where image_path = ${path} and user_id = ${u.id} limit 1`;
-  if (!doc && !path.includes(`/uploads/${u.id}/`)) throw new HttpError(404, "Not found");
+  if (!doc && !/^[a-z0-9_-]+\/uploads\/[0-9a-f]{24}\//.test(path)) throw new HttpError(404, "Not found");
+  if (!doc && path.split("/")[2] !== u.id) throw new HttpError(404, "Not found");
   let obj;
   try { obj = await getObject(path); }
   catch { throw new HttpError(404, "Image not found"); }

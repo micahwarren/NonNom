@@ -7,7 +7,7 @@ import {
 import { del, get, invalid, patch, post, qStr, v, ValidationError } from "../router";
 import type { User } from "../auth";
 import { aiJson } from "../ai";
-import { aiGate, aiRecord, aiUsageToday } from "../aiUsage";
+import { aiFinish, aiRecord, aiStart, aiUsageToday } from "../aiUsage";
 import { putObject } from "../storage";
 import { checkAchievements, touchStreak } from "../nutrition";
 import { reactToLog } from "../buddyReactions";
@@ -70,6 +70,13 @@ export function foodOut(d: Row, tz = 0) {
 }
 
 /** Today → now; another day → local noon of that day. */
+/** Photos are uploaded by /food/photo/analyze as "<app>/uploads/<user id>/<uuid>.jpg". A log may only point at one of
+ *  the person's own photos: otherwise a guessed path would let them view (and on account deletion, delete) someone else's. */
+export function checkOwnPhoto(userId: string, path: string | null | undefined) {
+  if (path == null) return;
+  if (!new RegExp(`^[a-z0-9_-]+/uploads/${userId}/[0-9a-f-]{36}\\.jpg$`).test(path)) throw new HttpError(400, "Invalid image");
+}
+
 export function loggedAtFor(loggedDate: string | null | undefined, tz: number): Date {
   if (!loggedDate) return nowUtc();
   const day = parseDay(loggedDate);
@@ -117,6 +124,7 @@ get("/food", async ({ user, query, tz }) => {
 post("/food", async ({ user, body, tz }) => {
   const u = await user();
   const item = parseFood(await body());
+  checkOwnPhoto(u.id, item.image_path);
   return reactToLog("food", u, tz, async () => {
     const d = docFrom(item, u, tz);
     const claim = await claimPhotoScan(u, item.scan_id, item.image_path);
@@ -145,6 +153,8 @@ post("/food/batch", async ({ user, body, tz }) => {
   const scanId = v.optStr(b, "scan_id") ?? null;
   const batchDate = v.optStr(b, "logged_date") ?? null; // the day being viewed (YYYY-MM-DD); items may also carry their own
   if (batchDate) parseDay(batchDate);
+  checkOwnPhoto(u.id, imagePath);
+  for (const i of items) checkOwnPhoto(u.id, i.image_path);
   return reactToLog("food", u, tz, async () => {
     const docs = items.map(i => docFrom({ ...i, logged_date: i.logged_date ?? batchDate }, u, tz, meal, imagePath));
     const ids = new Set(docs.map(d => d.scan_id).filter(Boolean));
@@ -236,24 +246,24 @@ function decodeBase64(raw: string): Uint8Array | null {
 post("/food/photo/analyze", async ({ user, body, tz }) => {
   const u = await user();
   const imageBase64 = v.str(await body(), "image_base64");
-  await aiGate(u, "meal_photo_scan", tz);
   const raw = imageBase64.startsWith("data:") && imageBase64.includes(",") ? imageBase64.slice(imageBase64.indexOf(",") + 1) : imageBase64;
   const bytes = decodeBase64(raw);
   if (!bytes) throw new HttpError(400, "Invalid image data");
+  const scanId = await aiStart(u, "meal_photo_scan", tz);
   let parsed: any;
   try {
     parsed = await aiJson(PHOTO_SYSTEM, "Identify the foods and estimate nutrition as JSON only.", { image: raw });
   } catch (e) {
     log.error("photo analysis failed", e);
-    await aiRecord(u, "meal_photo_scan", "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
-    throw new HttpError(502, "Buddy couldn't recognize this meal. Try another photo or enter it manually.");
+    await aiFinish(scanId, "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw new HttpError(502, "Couldn't read this photo. Try another one, or search for the food instead.");
   }
   const isObj = parsed && typeof parsed === "object" && !Array.isArray(parsed);
   const items = cleanItems(isObj ? parsed.items ?? [] : parsed);
   let imagePath: string | null = `${APP_NAME()}/uploads/${u.id}/${randomUUID()}.jpg`;
   try { await putObject(imagePath, bytes, "image/jpeg"); }
   catch (e) { log.warn("Image upload failed (continuing)", e); imagePath = null; }
-  const scanId = await aiRecord(u, "meal_photo_scan", "ok", { items: items.length, image_path: imagePath, refundable: true, scan_state: "unused" });
+  await aiFinish(scanId, "ok", { items: items.length, image_path: imagePath, refundable: true, scan_state: "unused" });
   return {
     scan_id: scanId, items, confidence: isObj ? parsed.confidence ?? "medium" : "medium", image_path: imagePath,
     suggested_meal: inferMeal(tz), data_source: "ai_estimate",
@@ -271,17 +281,17 @@ post("/food/photo/:scan_id/discard", async ({ user, params, tz }) => {
 post("/food/describe", async ({ user, body, tz }) => {
   const u = await user();
   const text = v.str(await body(), "text", { min: 3, max: 1000 });
-  await aiGate(u, "natural_language_parse", tz);
+  const usageId = await aiStart(u, "natural_language_parse", tz);
   let parsed: any;
   try {
     parsed = await aiJson(DESCRIBE_SYSTEM, text, { model: "gpt-5.4-mini" });
   } catch (e) {
     log.error("describe failed", e);
-    await aiRecord(u, "natural_language_parse", "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
-    throw new HttpError(502, "Buddy couldn't understand that. Try rephrasing or add items manually.");
+    await aiFinish(usageId, "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw new HttpError(502, "Couldn't work that out. Try saying it another way, or add the items yourself.");
   }
   const items = cleanItems(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.items ?? [] : parsed);
-  await aiRecord(u, "natural_language_parse", "ok", { items: items.length });
+  await aiFinish(usageId, "ok", { items: items.length });
   return { items, suggested_meal: inferMeal(tz), data_source: "ai_estimate" };
 });
 

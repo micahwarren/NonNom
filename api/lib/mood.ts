@@ -63,11 +63,12 @@ export function interpretKeywords(text: string): string[] {
 }
 
 /** Returns [states, method]. Keyword mapping first; a small AI call only when nothing matched. */
-export async function interpretText(text: string | null | undefined): Promise<[string[], string]> {
+export async function interpretText(text: string | null | undefined, allowAi: () => Promise<boolean> = async () => true): Promise<[string[], string]> {
   const s = (text ?? "").trim();
   if (!s) return [[], "none"];
   const states = interpretKeywords(s);
   if (states.length) return [states, "keywords"];
+  if (!(await allowAi().catch(() => false))) return [[], "unmatched"];
   try {
     const parsed = await aiJson(MOOD_AI_SYSTEM, [...s].slice(0, 400).join(""), { model: "gpt-5.4-mini" });
     const raw = Array.isArray(parsed?.states) ? parsed.states : [];

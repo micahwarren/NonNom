@@ -4,6 +4,10 @@ import { del, get, invalid, post, qInt, v } from "../router";
 import { reactToLog } from "../buddyReactions";
 import { LEGAL_DOCS, PRIVACY_VERSION, TERMS_VERSION, acceptanceStatus } from "../legalDocs";
 import { MOOD_OPTIONS, interpretText, normalizeStates } from "../mood";
+import { aiAllowance } from "../aiUsage";
+
+// Mood check-ins are free; the small AI fallback that reads free text is capped per person per day.
+const MOOD_AI_PER_DAY = 10;
 
 function checkinOut(d: Record<string, any> | undefined) {
   if (!d) return null;
@@ -35,7 +39,7 @@ post("/mood/checkin", async ({ user, body, tz }) => {
     let interpreted: string[] = [];
     let method = "none";
     if (text) {
-      [interpreted, method] = await interpretText(text);
+      [interpreted, method] = await interpretText(text, () => aiAllowance(u.id, "mood_ai", MOOD_AI_PER_DAY));
       states = normalizeStates([...states, ...interpreted]);
     }
     if (!states.length && !text) throw new HttpError(400, "Pick at least one feeling or describe how you feel.");

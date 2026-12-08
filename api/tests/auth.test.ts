@@ -27,7 +27,10 @@ test("first request creates a profile from sign-up metadata", async () => {
 test("a migrated profile is claimed by email and keeps its ID", async () => {
   const id = "65a1b2c3d4e5f60718293a4b";
   await db.sql`insert into profiles (id, email, name, plan) values (${id}, 'Old@X.com', 'Old', 'premium')`;
-  const r = await call("GET", "/auth/me", { token: account("old@x.com") });
+  // An unconfirmed sign-up with the same email can't take the account.
+  let r = await call("GET", "/auth/me", { token: account("OLD@x.com", {}, { confirmed: false }) });
+  assert.equal(r.status, 403);
+  r = await call("GET", "/auth/me", { token: account("old@x.com") });
   assert.equal(r.data.id, id);
   assert.equal(r.data.plan, "premium");
 });

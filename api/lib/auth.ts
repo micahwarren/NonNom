@@ -16,10 +16,13 @@ export const DEFAULT_PRIVACY: Record<string, boolean> = {
   show_hydration_achievements: false, show_nutrition_achievements: false,
 };
 
-type AuthUser = { id: string; email?: string | null; user_metadata?: Record<string, any> };
+type AuthUser = { id: string; email?: string | null; email_confirmed_at?: string | null; user_metadata?: Record<string, any> };
 /** Replaceable in tests. */
 export let verifyToken = async (token: string): Promise<AuthUser | null> => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
+  // Supabase down or unreachable: that's not a bad login, so don't sign people out over it.
+  if (error && (!error.status || error.status >= 500 || error.name === "AuthRetryableFetchError"))
+    throw new HttpError(503, "Can't check your login right now. Please try again in a moment.");
   if (error || !data.user) return null;
   return data.user as AuthUser;
 };
@@ -35,7 +38,7 @@ export async function currentUser(req: Request, url: URL): Promise<User> {
   // Images load via <Image source={uri}>, which can't set headers, so /files also accepts ?token=.
   const token = m?.[1] ?? (url.pathname.includes("/files/") ? url.searchParams.get("token") : null);
   if (!token) throw unauthorized();
-  const authUser = await verifyToken(token).catch(() => null);
+  const authUser = await verifyToken(token).catch(e => { if (e instanceof HttpError) throw e; return null; });
   if (!authUser) throw unauthorized();
   return ensureProfile(authUser);
 }
@@ -51,7 +54,12 @@ export async function ensureProfile(au: AuthUser): Promise<User> {
   if (byAuth) return byAuth;
   const email = (au.email ?? "").toLowerCase();
   if (!email) throw unauthorized();
-  // A profile migrated from the old backend (or created before linking) is claimed by the same email address.
+  // A profile migrated from the old backend (or created before linking) is claimed by the same email address, but only
+  // once that address is confirmed: otherwise anyone could sign up with someone else's email and take their account.
+  if (!au.email_confirmed_at) {
+    const [unclaimed] = await db`select 1 from profiles where lower(email) = ${email} and auth_user_id is null`;
+    if (unclaimed) throw new HttpError(403, "Confirm your email to continue. We sent you a code.");
+  }
   const [byEmail] = await db<User[]>`update profiles set auth_user_id = ${au.id}
     where lower(email) = ${email} and auth_user_id is null returning *`;
   if (byEmail) return byEmail;

@@ -9,6 +9,8 @@ export async function redeemInvite(newUser: User, code: string): Promise<boolean
   const db = sql();
   const [ref] = await db<{ id: string }[]>`select id from profiles where invite_code = ${code}`;
   if (!ref || ref.id === newUser.id) return false;
+  const [blocked] = await db`select 1 from blocks where (blocker = ${ref.id} and blocked = ${newUser.id}) or (blocker = ${newUser.id} and blocked = ${ref.id})`;
+  if (blocked) return false;
   const now = nowUtc();
   await db`insert into referrals (id, referrer_id, invitee_id, code, created_at, reward_granted)
     values (${newId(now)}, ${ref.id}, ${newUser.id}, ${code}, ${now}, false) on conflict (invitee_id) do nothing`;

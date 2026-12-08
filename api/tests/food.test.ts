@@ -102,6 +102,10 @@ test("photo scan: analyze, log with the scan, refund rules", async () => {
   assert.equal(batch.status, 201);
   assert.equal(batch.data.items[0].meal, "dinner");
   assert.equal(batch.data.items[0].image_path, a.data.image_path);
+  // Someone else's photo path is refused.
+  const stolen = a.data.image_path.replace(/uploads\/[0-9a-f]{24}\//, "uploads/65a1b2c3d4e5f60718293a4b/");
+  const bad = await call("POST", "/food", { token: t, body: { name: "x", calories: 1, image_path: stolen } });
+  assert.deepEqual([bad.status, bad.data.detail], [400, "Invalid image"]);
   const [row] = await db.sql`select scan_id from food_logs where id = ${batch.data.items[0].id}`;
   assert.equal(row.scan_id, a.data.scan_id);
 
@@ -142,6 +146,14 @@ test("free AI limit and AI failure", async () => {
   assert.equal(f.status, 502);
   const [{ n }] = await db.sql`select count(*)::int n from ai_usage a join profiles p on p.id = a.user_id where p.email = 'food4b@x.com' and a.status = 'error'`;
   assert.equal(n, 1);
+
+  // Five requests at once still only get the three free ones.
+  const t3 = account("food4c@x.com");
+  await call("GET", "/auth/me", { token: t3 });
+  for (let i = 0; i < 5; i++) aiReplies.push('{"items": [{"name": "Egg", "calories": 70}]}');
+  const burst = await Promise.all(Array.from({ length: 5 }, () => call("POST", "/food/describe", { token: t3, body: { text: "two eggs" } })));
+  assert.deepEqual(burst.map(x => x.status).sort(), [200, 200, 200, 402, 402]);
+  aiReplies.length = 0;
 });
 
 test("search: USDA + Open Food Facts, normalized and cached", async () => {

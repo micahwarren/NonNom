@@ -44,11 +44,11 @@ export async function freshDb(): Promise<TestDb> {
 }
 
 // Fake Supabase accounts: token "token:<email>" → auth user with a stable uuid per email.
-const accounts = new Map<string, { id: string; email: string; user_metadata: Record<string, unknown> }>();
-export function account(email: string, meta: Record<string, unknown> = {}) {
+const accounts = new Map<string, { id: string; email: string; email_confirmed_at: string | null; user_metadata: Record<string, unknown> }>();
+export function account(email: string, meta: Record<string, unknown> = {}, { confirmed = true } = {}) {
   let a = accounts.get(email);
   if (!a) {
-    a = { id: randomUUID(), email, user_metadata: { name: email.split("@")[0], terms_version: "2026-12-08", privacy_version: "2026-12-08", ...meta } };
+    a = { id: randomUUID(), email, email_confirmed_at: confirmed ? new Date().toISOString() : null, user_metadata: { name: email.split("@")[0], terms_version: "2026-12-08", privacy_version: "2026-12-08", ...meta } };
     accounts.set(email, a);
   }
   return `token:${email}`;
