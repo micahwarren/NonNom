@@ -1,7 +1,10 @@
-"""Emergent managed push notifications (SuprSend relay) + server-side reminder scheduler.
+"""Push notifications + server-side reminder scheduler.
 
-Device tokens are never stored in our DB; the relay resolves them from the user_id. EMERGENT_PUSH_KEY is injected by the
-deployment pipeline (placeholder locally). Every send is wrapped so a push failure never blocks the primary operation.
+Two providers, chosen with PUSH_PROVIDER:
+- "emergent" (default while hosted on Emergent): the Emergent/SuprSend relay. It keeps device tokens on its side.
+- "expo": Expo Push Service. We store each device's Expo push token in `push_tokens` and send to it ourselves.
+Device tokens are always recorded in `push_tokens` so the switch needs no extra step from users beyond opening an updated
+app. Every send is wrapped so a push failure never blocks the primary operation.
 """
 import asyncio
 import os
@@ -15,9 +18,13 @@ from pydantic import BaseModel
 from core import db, current_user, tz_dep, now_utc, local_today, local_now, day_bounds, logger
 from nutrition import user_targets, nom_name_of
 
+PUSH_PROVIDER = os.environ.get("PUSH_PROVIDER", "emergent").lower()
 PUSH_BASE_URL = "https://integrations.emergentagent.com"
 PUSH_KEY = os.environ.get("EMERGENT_PUSH_KEY", "placeholder")
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+EXPO_ACCESS_TOKEN = os.environ.get("EXPO_ACCESS_TOKEN", "")  # optional: only if "enhanced push security" is on in Expo
 _client = httpx.AsyncClient(base_url=PUSH_BASE_URL, headers={"X-Push-Key": PUSH_KEY}, timeout=10.0)
+_expo = httpx.AsyncClient(timeout=15.0, headers={"Accept": "application/json", **({"Authorization": f"Bearer {EXPO_ACCESS_TOKEN}"} if EXPO_ACCESS_TOKEN else {})})
 
 router = APIRouter()
 
@@ -25,22 +32,55 @@ router = APIRouter()
 class RegisterPushBody(BaseModel):
     user_id: str
     platform: str  # "android" | "ios"
-    device_token: str
+    device_token: str  # native APNs/FCM token (older builds) or ExponentPushToken[...] (newer builds)
+    expo_push_token: Optional[str] = None
+
+
+def _is_expo_token(t: Optional[str]) -> bool:
+    return bool(t) and (t.startswith("ExponentPushToken[") or t.startswith("ExpoPushToken["))
 
 
 @router.post("/register-push", status_code=201)
 async def register_push(body: RegisterPushBody, user=Depends(current_user), tz: int = Depends(tz_dep)):
     if body.user_id != str(user["_id"]):
         raise HTTPException(403, "Token must be registered for the signed-in account")
-    resp = await _client.post("/api/v1/push/users/register", json=body.model_dump())
-    if resp.status_code == 401:
-        raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
-    if resp.status_code >= 500:
-        raise HTTPException(502, "Push provider unavailable")
-    resp.raise_for_status()
+    expo_token = body.expo_push_token or (body.device_token if _is_expo_token(body.device_token) else None)
+    now = now_utc()
+    await db().push_tokens.update_one(
+        {"expo_token": expo_token} if expo_token else {"native_token": body.device_token},
+        {"$set": {"user_id": user["_id"], "platform": body.platform, "expo_token": expo_token,
+                  "native_token": None if _is_expo_token(body.device_token) else body.device_token, "updated_at": now},
+         "$setOnInsert": {"created_at": now}}, upsert=True)
+    if PUSH_PROVIDER == "expo":
+        if not expo_token:
+            raise HTTPException(409, "This app version can't receive notifications from the new server. Please update NomNom.")
+    else:
+        resp = await _client.post("/api/v1/push/users/register", json={"user_id": body.user_id, "platform": body.platform, "device_token": body.device_token})
+        if resp.status_code == 401:
+            raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
+        if resp.status_code >= 500:
+            raise HTTPException(502, "Push provider unavailable")
+        resp.raise_for_status()
     # Remember that this account can receive push + its local timezone so server reminders fire at the right local time.
-    await db().users.update_one({"_id": user["_id"]}, {"$set": {"push_registered_at": now_utc(), "push_platform": body.platform, "tz_offset": tz}})
+    await db().users.update_one({"_id": user["_id"]}, {"$set": {"push_registered_at": now, "push_platform": body.platform, "tz_offset": tz}})
     return {"status": "registered"}
+
+
+async def _send_expo(recipients: list[str], data: dict) -> None:
+    from bson import ObjectId
+    ids = [ObjectId(r) for r in recipients]
+    tokens = await db().push_tokens.find({"user_id": {"$in": ids}, "expo_token": {"$ne": None}}, {"expo_token": 1}).to_list(None)
+    messages = [{"to": t["expo_token"], "title": data["title"], "body": data["message"], "sound": "default",
+                 "data": {"action_url": data.get("action_url")} if data.get("action_url") else {}} for t in tokens]
+    for i in range(0, len(messages), 100):
+        chunk = messages[i:i + 100]
+        resp = await _expo.post(EXPO_PUSH_URL, json=chunk)
+        if resp.status_code >= 500:
+            raise HTTPException(502, "Push provider unavailable")
+        resp.raise_for_status()
+        for msg, ticket in zip(chunk, resp.json().get("data", [])):
+            if ticket.get("status") == "error" and (ticket.get("details") or {}).get("error") == "DeviceNotRegistered":
+                await db().push_tokens.delete_one({"expo_token": msg["to"]})
 
 
 async def send_push(recipients: list[str], data: dict, idempotency_key: Optional[str] = None) -> None:
@@ -50,6 +90,10 @@ async def send_push(recipients: list[str], data: dict, idempotency_key: Optional
         raise ValueError("max 100 recipients per /trigger call; chunk before sending")
     if "title" not in data or "message" not in data:
         raise ValueError("data must include title and message")
+    if PUSH_PROVIDER == "expo":
+        # Duplicate protection for scheduled pushes is handled by push_log (_once); idempotency keys are relay-only.
+        await _send_expo(recipients, data)
+        return
     payload: dict = {"recipients": recipients, "data": data}
     if idempotency_key:
         payload["$idempotency_key"] = idempotency_key
@@ -144,3 +188,5 @@ def start_scheduler() -> asyncio.Task:
 async def ensure_indexes():
     await db().push_log.create_index([("user_id", 1), ("kind", 1), ("day", 1)], unique=True)
     await db().push_log.create_index("created_at", expireAfterSeconds=60 * 60 * 24 * 14)
+    await db().push_tokens.create_index("user_id")
+    await db().push_tokens.create_index("expo_token", unique=True, partialFilterExpression={"expo_token": {"$type": "string"}})

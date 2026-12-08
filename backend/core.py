@@ -18,15 +18,19 @@ from jwt.exceptions import InvalidTokenError
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pwdlib import PasswordHash
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent, TextDelta, StreamDone
-
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 MONGO_URL = os.environ["MONGO_URL"]
 DB_NAME = os.environ["DB_NAME"]
 JWT_SECRET = os.environ["JWT_SECRET_KEY"]
-EMERGENT_LLM_KEY = os.environ["EMERGENT_LLM_KEY"]
+# Provider switches. "emergent" keeps today's behaviour; "openai" / "s3" run without any Emergent service.
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "openai" if OPENAI_API_KEY else "emergent").lower()
+AI_MODEL_MAIN = os.environ.get("AI_MODEL_MAIN", "gpt-5.4")
+AI_MODEL_MINI = os.environ.get("AI_MODEL_MINI", "gpt-5.4-mini")
+STORAGE_PROVIDER = os.environ.get("STORAGE_PROVIDER", "s3" if os.environ.get("S3_BUCKET") else "emergent").lower()
 APP_NAME = os.environ.get("APP_NAME", "nomnom")
 APP_PUBLIC_URL = (os.environ.get("APP_PUBLIC_URL") or "").rstrip("/")
 USDA_API_KEY = (os.environ.get("USDA_API_KEY") or "").strip() or "DEMO_KEY"  # DEMO_KEY = official USDA public key, 30 req/hr
@@ -181,8 +185,29 @@ async def ai_usage_today(user: dict, tz: int) -> dict:
     return out
 
 
-async def ai_json(system: str, text: str, image_b64: Optional[str] = None, model: str = "gpt-5.4"):
-    """Run a single LLM call and parse the first JSON object/array from the reply."""
+_MODEL_ALIASES = {"gpt-5.4": lambda: AI_MODEL_MAIN, "gpt-5.4-mini": lambda: AI_MODEL_MINI}
+_openai_client = None
+
+
+def _openai():
+    global _openai_client
+    if _openai_client is None:
+        from openai import AsyncOpenAI
+        _openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY, timeout=90)
+    return _openai_client
+
+
+async def _ai_text_openai(system: str, text: str, image_b64: Optional[str], model: str) -> str:
+    content: list = [{"type": "text", "text": text}]
+    if image_b64:
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}})
+    resp = await _openai().chat.completions.create(
+        model=model, messages=[{"role": "system", "content": system}, {"role": "user", "content": content}])
+    return resp.choices[0].message.content or ""
+
+
+async def _ai_text_emergent(system: str, text: str, image_b64: Optional[str], model: str) -> str:
+    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent, TextDelta, StreamDone
     chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"nomnom-{uuid.uuid4()}", system_message=system).with_model("openai", model)
     msg = UserMessage(text=text, file_contents=[ImageContent(image_base64=image_b64)] if image_b64 else None)
     full = ""
@@ -191,6 +216,14 @@ async def ai_json(system: str, text: str, image_b64: Optional[str] = None, model
             full += ev.content
         elif isinstance(ev, StreamDone):
             break
+    return full
+
+
+async def ai_json(system: str, text: str, image_b64: Optional[str] = None, model: str = "gpt-5.4"):
+    """Run a single LLM call and parse the first JSON object/array from the reply."""
+    model = _MODEL_ALIASES.get(model, lambda: model)()
+    runner = _ai_text_openai if AI_PROVIDER == "openai" else _ai_text_emergent
+    full = await runner(system, text, image_b64, model)
     m = re.search(r"[\[{].*[\]}]", full.strip(), re.DOTALL)
     if not m:
         raise ValueError("AI returned no JSON")
@@ -198,7 +231,19 @@ async def ai_json(system: str, text: str, image_b64: Optional[str] = None, model
 
 
 # --- object storage ------------------------------------------------------------
+# Object paths (e.g. "nomnom/uploads/<user_id>/<uuid>.jpg") are stored in the DB and must stay identical across providers.
 _storage_key: Optional[str] = None
+_s3 = None
+
+
+def _s3_client():
+    global _s3
+    if _s3 is None:
+        import boto3
+        _s3 = boto3.client(
+            "s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None, region_name=os.environ.get("S3_REGION", "auto"),
+            aws_access_key_id=os.environ.get("S3_ACCESS_KEY_ID"), aws_secret_access_key=os.environ.get("S3_SECRET_ACCESS_KEY"))
+    return _s3
 
 
 def _init_storage_sync() -> str:
@@ -211,7 +256,7 @@ def _init_storage_sync() -> str:
     return _storage_key
 
 
-def put_object_sync(path: str, data: bytes, content_type: str) -> dict:
+def emergent_put_object_sync(path: str, data: bytes, content_type: str) -> dict:
     global _storage_key
     key = _init_storage_sync()
     r = requests.put(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key, "Content-Type": content_type}, data=data, timeout=120)
@@ -223,8 +268,30 @@ def put_object_sync(path: str, data: bytes, content_type: str) -> dict:
     return r.json()
 
 
-def get_object_sync(path: str) -> tuple[bytes, str]:
+def emergent_get_object_sync(path: str) -> tuple[bytes, str]:
     key = _init_storage_sync()
     r = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
     r.raise_for_status()
     return r.content, r.headers.get("Content-Type", "application/octet-stream")
+
+
+def s3_put_object_sync(path: str, data: bytes, content_type: str) -> dict:
+    _s3_client().put_object(Bucket=os.environ["S3_BUCKET"], Key=path, Body=data, ContentType=content_type)
+    return {"path": path, "size": len(data)}
+
+
+def s3_get_object_sync(path: str) -> tuple[bytes, str]:
+    obj = _s3_client().get_object(Bucket=os.environ["S3_BUCKET"], Key=path)
+    return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
+
+
+def put_object_sync(path: str, data: bytes, content_type: str) -> dict:
+    if STORAGE_PROVIDER == "s3":
+        return s3_put_object_sync(path, data, content_type)
+    return emergent_put_object_sync(path, data, content_type)
+
+
+def get_object_sync(path: str) -> tuple[bytes, str]:
+    if STORAGE_PROVIDER == "s3":
+        return s3_get_object_sync(path)
+    return emergent_get_object_sync(path)

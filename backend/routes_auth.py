@@ -271,7 +271,7 @@ async def delete_account(user=Depends(current_user)):
     reward history). Store subscription records live with Apple/Google/RevenueCat and are not ours to delete."""
     uid = user["_id"]
     for coll in ("food_logs", "water_logs", "exercise_logs", "weight_logs", "ai_usage", "analytics_events",
-                 "mood_checkins", "saved_meals", "social_posts"):
+                 "mood_checkins", "saved_meals", "social_posts", "push_tokens", "push_log"):
         await db()[coll].delete_many({"user_id": uid})
     await db().friendships.delete_many({"users": uid})
     await db().blocks.delete_many({"$or": [{"blocker": uid}, {"blocked": uid}]})

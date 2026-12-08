@@ -19,8 +19,9 @@ import { AddSheetProvider } from "@/src/add-sheet";
 import { initializeTheme, useTheme } from "@/src/theme";
 import { BuddyReactionProvider } from "@/src/buddy-reaction-context";
 import { PushNudge } from "@/src/push-nudge";
+import { UpdateGate } from "@/src/update-gate";
 
-// Push notifications (Emergent managed relay). Foreground display + Android channel MUST be configured at module scope so
+// Push notifications. Foreground display + Android channel MUST be configured at module scope so
 // they exist before the first notification arrives. Guarded: none of these APIs exist on web.
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({
@@ -104,8 +105,10 @@ export default function RootLayout() {
                     <BuddyReactionProvider>
                     <AddSheetProvider>
                       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-                      <RouterGate />
-                      <PushNudge />
+                      <UpdateGate>
+                        <RouterGate />
+                        <PushNudge />
+                      </UpdateGate>
                     </AddSheetProvider>
                     </BuddyReactionProvider>
                   </ToastProvider>

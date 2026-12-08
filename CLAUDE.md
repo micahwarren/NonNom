@@ -28,6 +28,14 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - Old app builds keep calling the Emergent URL until users update. Plan for that (for example, turn the Emergent backend into a pass-through to the new API after the data cutover, plus a minimum-version prompt).
 - Secrets live in `.env` files (gitignored). Never commit them.
 
+## Migration status
+The code is ready on branch `claude/eloquent-mendel-qjz14j`. The step-by-step plan is in `MIGRATION.md`.
+- Every Emergent dependency is behind an env switch (`AI_PROVIDER`, `STORAGE_PROVIDER`, `PUSH_PROVIDER`). The defaults keep Emergent behaviour.
+- `backend/server.py` picks `api_app.py` (normal) or `proxy.py` (`PROXY_UPSTREAM_URL` set).
+- New: `routes_billing.py` (RevenueCat webhook), `routes_migration.py` (token-gated export + `MAINTENANCE_MODE`), `scripts/migration/import_from_export.py`, `GET /api/app-config` + `frontend/src/update-gate.tsx`.
+- Self-hosting: `backend/Dockerfile`, `backend/requirements.prod.txt`, `backend/env.example`.
+- Still to do: legal copy, `eas init` (EAS project ID), and filling in `[APPLE_TEAM_ID]`.
+
 ## Conventions
 - Dev-only endpoints are behind `ENABLE_DEV_TOOLS=true`.
 - Backend tests: `backend/tests/` (pytest). Several of them call a live server.
