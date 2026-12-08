@@ -1,1 +1,374 @@
-// Placeholder: routes are being ported.
+// Food logging: CRUD, AI photo analysis, natural-language parsing, database search, barcode lookup (ported from routes_food.py).
+import { randomUUID } from "node:crypto";
+import {
+  APP_NAME, HttpError, MEALS, USDA_API_KEY, dayBounds, inferMeal, localToday, log, newId, nowUtc, num, oid, parseDay,
+  pyInt, pyIso, pyRound, sql, json, type Meal,
+} from "../core";
+import { del, get, invalid, patch, post, qStr, v, ValidationError } from "../router";
+import type { User } from "../auth";
+import { aiJson } from "../ai";
+import { aiGate, aiRecord, aiUsageToday } from "../aiUsage";
+import { putObject } from "../storage";
+import { checkAchievements, touchStreak } from "../nutrition";
+import { reactToLog } from "../buddyReactions";
+import { claimPhotoScan, completeScanClaim, discardPhotoScan } from "../scanCredits";
+import { offBarcode, offSearch, usdaSearch, type FoodItem } from "../foodProviders";
+
+type Body = Record<string, unknown>;
+type Row = Record<string, any>;
+const SOURCES = ["manual", "photo", "barcode", "search", "describe", "saved"] as const;
+const DATA_SOURCES = ["database", "ai_estimate", "user"] as const;
+const MACROS = ["calories", "protein_g", "carbs_g", "fat_g"] as const;
+
+// --- input models ------------------------------------------------------------------
+type FoodIn = Row & { logged_date?: string | null; scan_id?: string | null; image_path?: string | null; meal?: Meal | null };
+
+function parseFood(b: Body): FoodIn {
+  if (typeof b !== "object" || b === null || Array.isArray(b)) invalid("item", "Input should be a valid dictionary");
+  return {
+    name: v.str(b, "name", { min: 1, max: 120 }),
+    calories: v.num(b, "calories", { min: 0, max: 10000 }),
+    protein_g: v.num(b, "protein_g", { min: 0, max: 1000, default: 0 }),
+    carbs_g: v.num(b, "carbs_g", { min: 0, max: 1500, default: 0 }),
+    fat_g: v.num(b, "fat_g", { min: 0, max: 1000, default: 0 }),
+    fiber_g: v.optNum(b, "fiber_g") ?? null,
+    sugar_g: v.optNum(b, "sugar_g") ?? null,
+    sodium_mg: v.optNum(b, "sodium_mg") ?? null,
+    brand: v.optStr(b, "brand") ?? null,
+    serving_label: v.optStr(b, "serving_label", { max: 80 }) ?? null,
+    quantity: v.num(b, "quantity", { gt: 0, max: 100, default: 1 }),
+    meal: v.optOneOf(b, "meal", MEALS) ?? null,
+    source: v.oneOf(b, "source", SOURCES, "manual"),
+    data_source: v.oneOf(b, "data_source", DATA_SOURCES, "user"),
+    barcode: v.optStr(b, "barcode") ?? null,
+    provider: v.optStr(b, "provider") ?? null,
+    provider_id: v.optStr(b, "provider_id") ?? null,
+    image_path: v.optStr(b, "image_path") ?? null,
+    logged_date: v.optStr(b, "logged_date") ?? null,
+    scan_id: v.optStr(b, "scan_id") ?? null,
+  };
+}
+
+// --- output ------------------------------------------------------------------------
+export function foodOut(d: Row, tz = 0) {
+  const logged: unknown = d.logged_at;
+  let meal = d.meal;
+  if (!MEALS.includes(meal)) {
+    const h = logged instanceof Date ? (((logged.getUTCHours() - Math.floor(tz / 60)) % 24) + 24) % 24 : 12;
+    meal = h < 10.5 ? "breakfast" : h < 14.5 ? "lunch" : h < 20 ? "dinner" : "snacks";
+  }
+  return {
+    id: d.id, name: d.name, brand: d.brand ?? null, meal,
+    serving_label: d.serving_label || "1 serving", quantity: d.quantity ?? 1,
+    calories: pyRound(num(d.calories)), protein_g: pyRound(num(d.protein_g), 1),
+    carbs_g: pyRound(num(d.carbs_g), 1), fat_g: pyRound(num(d.fat_g), 1),
+    fiber_g: d.fiber_g ?? null, sugar_g: d.sugar_g ?? null, sodium_mg: d.sodium_mg ?? null,
+    source: d.source ?? "manual", data_source: d.data_source ?? "user",
+    image_path: d.image_path ?? null, barcode: d.barcode ?? null,
+    logged_at: logged instanceof Date ? pyIso(logged) : logged,
+  };
+}
+
+/** Today → now; another day → local noon of that day. */
+function loggedAtFor(loggedDate: string | null | undefined, tz: number): Date {
+  if (!loggedDate) return nowUtc();
+  const day = parseDay(loggedDate);
+  if (day === localToday(tz)) return nowUtc();
+  const [start] = dayBounds(day, tz);
+  return new Date(start.getTime() + 12 * 3_600_000);
+}
+
+function docFrom(item: FoodIn, user: User, tz: number, mealOverride?: string | null, imagePath?: string | null): Row {
+  const { logged_date, ...rest } = item;
+  return {
+    ...rest, id: newId(), user_id: user.id, meal: mealOverride || item.meal || inferMeal(tz),
+    logged_at: loggedAtFor(logged_date, tz), health_score: 5, image_path: imagePath || item.image_path || null,
+  };
+}
+
+async function afterLog(user: User, tz: number) {
+  await touchStreak(user, tz);
+  return checkAchievements(user, tz);
+}
+
+async function insertFoods(docs: Row[]) {
+  const db = sql();
+  await db`insert into food_logs ${db(docs as never)}`;
+}
+
+const notFound = () => new HttpError(404, "Entry not found");
+
+// --- CRUD (static paths before /food/:id) ------------------------------------------
+get("/food", async ({ user, query, tz }) => {
+  const u = await user();
+  const raw = query.get("date");
+  const day = raw ? parseDay(raw) : localToday(tz);
+  const [start, end] = dayBounds(day, tz);
+  const logs = await sql()<Row[]>`select * from food_logs where user_id = ${u.id} and logged_at >= ${start} and logged_at < ${end}
+    order by logged_at asc, id asc limit 300`;
+  const items = logs.map(l => foodOut(l, tz));
+  const meals = Object.fromEntries(MEALS.map(m => [m, items.filter(i => i.meal === m)]));
+  const totals: Record<string, number> = {};
+  for (const k of MACROS) totals[k] = pyRound(items.reduce((s, i) => s + i[k], 0), 1);
+  totals.calories = pyInt(totals.calories);
+  return { date: day, meals, totals, count: items.length };
+});
+
+post("/food", async ({ user, body, tz }) => {
+  const u = await user();
+  const item = parseFood(await body());
+  return reactToLog("food", u, tz, async () => {
+    const d = docFrom(item, u, tz);
+    const claim = await claimPhotoScan(u, item.scan_id, item.image_path);
+    if (claim) d.scan_id = claim.id;
+    try { await insertFoods([d]); }
+    catch (e) { await completeScanClaim(claim, false); throw e; }
+    await completeScanClaim(claim, true);
+    const unlocked = await afterLog(u, tz);
+    return { ...foodOut(d, tz), unlocked };
+  });
+}, 201);
+
+post("/food/batch", async ({ user, body, tz }) => {
+  const u = await user();
+  const b = await body();
+  const rawItems = v.list<Body>(b, "items", { min: 1, max: 30 });
+  const items = rawItems.map((it, i) => {
+    try { return parseFood(it); }
+    catch (e) {
+      if (e instanceof ValidationError) throw new ValidationError(e.errors.map(x => ({ ...x, loc: ["body", "items", i, ...x.loc.slice(1)] })));
+      throw e;
+    }
+  });
+  const meal = v.optOneOf(b, "meal", MEALS) ?? null;
+  const imagePath = v.optStr(b, "image_path") ?? null;
+  const scanId = v.optStr(b, "scan_id") ?? null;
+  return reactToLog("food", u, tz, async () => {
+    const docs = items.map(i => docFrom(i, u, tz, meal, imagePath));
+    const ids = new Set(docs.map(d => d.scan_id).filter(Boolean));
+    if (scanId) ids.add(scanId);
+    if (ids.size > 1) throw new HttpError(400, "Log one photo scan at a time");
+    const paths = new Set(docs.map(d => d.image_path).filter(Boolean));
+    if (paths.size > 1) throw new HttpError(400, "Log one photo image at a time");
+    const claim = await claimPhotoScan(u, [...ids][0] ?? null, [...paths][0] ?? null);
+    if (claim) for (const d of docs) d.scan_id = claim.id;
+    try { await insertFoods(docs); }
+    catch (e) { await completeScanClaim(claim, false); throw e; }
+    await completeScanClaim(claim, true);
+    const unlocked = await afterLog(u, tz);
+    return { items: docs.map(d => foodOut(d, tz)), unlocked };
+  });
+}, 201);
+
+get("/food/recent", async ({ user, tz }) => {
+  // Distinct recently logged foods for quick re-logging.
+  const u = await user();
+  const logs = await sql()<Row[]>`select * from food_logs where user_id = ${u.id} order by logged_at desc, id desc limit 120`;
+  const seen = new Set<string>();
+  const out = [];
+  for (const l of logs) {
+    const key = String(l.name).trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(foodOut(l, tz));
+    if (out.length >= 20) break;
+  }
+  return out;
+});
+
+// --- AI: photo analysis (estimate only, confirm before logging) -------------------
+const PHOTO_SYSTEM =
+  "You are a nutrition assistant. Identify each distinct food in the image and estimate a typical portion. " +
+  "Respond ONLY with JSON: {\"items\": [{\"name\": str, \"serving_label\": str (e.g. '6 oz', '1 cup'), " +
+  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number}], \"confidence\": \"low\"|\"medium\"|\"high\"}. " +
+  "If the image has no food, return {\"items\": [], \"confidence\": \"low\"}.";
+
+const DESCRIBE_SYSTEM =
+  "You convert a plain-English description of a meal into structured food items with typical nutrition estimates. " +
+  "Respond ONLY with JSON: {\"items\": [{\"name\": str, \"serving_label\": str (quantity + unit, e.g. '2 eggs', '1 slice'), " +
+  "\"calories\": int, \"protein_g\": number, \"carbs_g\": number, \"fat_g\": number}]}. Keep names short.";
+
+const cpSlice = (s: string, n: number) => Array.from(s).slice(0, n).join("");
+
+export function cleanItems(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const it of raw.slice(0, 20)) {
+    if (!it || typeof it !== "object" || Array.isArray(it) || !(it as Row).name) continue;
+    const r = it as Row;
+    out.push({
+      name: cpSlice(String(r.name), 80), serving_label: cpSlice(String(r.serving_label || "1 serving"), 60),
+      calories: Math.max(0, pyInt(num(r.calories || 0))),
+      protein_g: Math.max(0, pyRound(num(r.protein_g || 0), 1)),
+      carbs_g: Math.max(0, pyRound(num(r.carbs_g || 0), 1)),
+      fat_g: Math.max(0, pyRound(num(r.fat_g || 0), 1)),
+      quantity: 1, data_source: "ai_estimate",
+    });
+  }
+  return out;
+}
+
+/** Python base64.b64decode (non-validating): drops non-alphabet characters, fails on bad padding. */
+function decodeBase64(raw: string): Uint8Array | null {
+  const clean = raw.replace(/[^A-Za-z0-9+/=]/g, "");
+  if (clean.length % 4 !== 0 || /=[^=]/.test(clean)) return null;
+  return new Uint8Array(Buffer.from(clean, "base64"));
+}
+
+post("/food/photo/analyze", async ({ user, body, tz }) => {
+  const u = await user();
+  const imageBase64 = v.str(await body(), "image_base64");
+  await aiGate(u, "meal_photo_scan", tz);
+  const raw = imageBase64.startsWith("data:") && imageBase64.includes(",") ? imageBase64.slice(imageBase64.indexOf(",") + 1) : imageBase64;
+  const bytes = decodeBase64(raw);
+  if (!bytes) throw new HttpError(400, "Invalid image data");
+  let parsed: any;
+  try {
+    parsed = await aiJson(PHOTO_SYSTEM, "Identify the foods and estimate nutrition as JSON only.", { image: raw });
+  } catch (e) {
+    log.error("photo analysis failed", e);
+    await aiRecord(u, "meal_photo_scan", "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw new HttpError(502, "Buddy couldn't recognize this meal. Try another photo or enter it manually.");
+  }
+  const isObj = parsed && typeof parsed === "object" && !Array.isArray(parsed);
+  const items = cleanItems(isObj ? parsed.items ?? [] : parsed);
+  let imagePath: string | null = `${APP_NAME()}/uploads/${u.id}/${randomUUID()}.jpg`;
+  try { await putObject(imagePath, bytes, "image/jpeg"); }
+  catch (e) { log.warn("Image upload failed (continuing)", e); imagePath = null; }
+  const scanId = await aiRecord(u, "meal_photo_scan", "ok", { items: items.length, image_path: imagePath, refundable: true, scan_state: "unused" });
+  return {
+    scan_id: scanId, items, confidence: isObj ? parsed.confidence ?? "medium" : "medium", image_path: imagePath,
+    suggested_meal: inferMeal(tz), data_source: "ai_estimate",
+  };
+});
+
+post("/food/photo/:scan_id/discard", async ({ user, params, tz }) => {
+  const u = await user();
+  const restored = await discardPhotoScan(u, params.scan_id);
+  const usage = await aiUsageToday(u, tz);
+  const s = usage.meal_photo_scan ?? { used: 0, limit: null };
+  return { scan_id: params.scan_id, refunded: true, already_refunded: !restored, usage: { used: s.used, limit: s.limit } };
+});
+
+post("/food/describe", async ({ user, body, tz }) => {
+  const u = await user();
+  const text = v.str(await body(), "text", { min: 3, max: 1000 });
+  await aiGate(u, "natural_language_parse", tz);
+  let parsed: any;
+  try {
+    parsed = await aiJson(DESCRIBE_SYSTEM, text, { model: "gpt-5.4-mini" });
+  } catch (e) {
+    log.error("describe failed", e);
+    await aiRecord(u, "natural_language_parse", "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw new HttpError(502, "Buddy couldn't understand that. Try rephrasing or add items manually.");
+  }
+  const items = cleanItems(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.items ?? [] : parsed);
+  await aiRecord(u, "natural_language_parse", "ok", { items: items.length });
+  return { items, suggested_meal: inferMeal(tz), data_source: "ai_estimate" };
+});
+
+// --- food database -----------------------------------------------------------------
+const ageDays = (dt: Date | string) => Math.floor((nowUtc().getTime() - new Date(dt).getTime()) / 86_400_000);
+
+get("/food/search", async ({ user, query }) => {
+  await user();
+  const q = qStr(query, "q", { min: 2, max: 80, required: true })!.trim();
+  const key = q.toLowerCase();
+  const db = sql();
+  const [cached] = await db<Row[]>`select results, providers, cached_at from search_cache where q = ${key}`;
+  if (cached && ageDays(cached.cached_at) < 7) return { results: cached.results, providers: cached.providers, cached: true };
+  let results: FoodItem[] = [];
+  const providers: string[] = [];
+  if (USDA_API_KEY()) {
+    try { results = results.concat(await usdaSearch(q)); providers.push("usda"); }
+    catch (e) { log.warn("USDA search failed", e); }
+  }
+  try {
+    const off = await offSearch(q);
+    providers.push("openfoodfacts");
+    results = results.concat(off.slice(0, results.length ? 8 : 15));
+  } catch (e) { log.warn("OFF search failed", e); }
+  if (!providers.length) throw new HttpError(503, "Food database is unreachable right now. Try again or enter manually.");
+  await db`insert into search_cache (q, results, providers, cached_at) values (${key}, ${json(results)}, ${json(providers)}, ${nowUtc()})
+    on conflict (q) do update set results = excluded.results, providers = excluded.providers, cached_at = excluded.cached_at`;
+  return { results, providers, cached: false, usda_enabled: USDA_API_KEY() !== "DEMO_KEY" };
+});
+
+get("/food/barcode/:code", async ({ user, params }) => {
+  await user();
+  const code = params.code.replace(/\D/g, "");
+  if (code.length < 6 || code.length > 14) throw new HttpError(400, "Invalid barcode");
+  const db = sql();
+  const [cached] = await db<Row[]>`select product, cached_at from product_cache where barcode = ${code}`;
+  if (cached && ageDays(cached.cached_at) < 30) {
+    if (cached.product == null) throw new HttpError(404, "We couldn't find this product.");
+    return { product: cached.product, cached: true };
+  }
+  let product: FoodItem | null;
+  try { product = await offBarcode(code); }
+  catch (e) {
+    log.warn("barcode lookup failed", e);
+    throw new HttpError(503, "Product database is unreachable. Try again in a moment.");
+  }
+  await db`insert into product_cache (barcode, product, cached_at) values (${code}, ${product ? json(product) : null}, ${nowUtc()})
+    on conflict (barcode) do update set product = excluded.product, cached_at = excluded.cached_at`;
+  if (!product) throw new HttpError(404, "We couldn't find this product.");
+  return { product, cached: false };
+});
+
+// --- single entry (/food/:id) ------------------------------------------------------
+patch("/food/:log_id", async ({ user, params, body, tz }) => {
+  const u = await user();
+  const id = oid(params.log_id, "log id");
+  const b = await body();
+  const updates: Row = Object.fromEntries(Object.entries({
+    name: v.optStr(b, "name", { min: 1, max: 120 }),
+    calories: v.optNum(b, "calories", { min: 0, max: 10000 }),
+    protein_g: v.optNum(b, "protein_g", { min: 0 }),
+    carbs_g: v.optNum(b, "carbs_g", { min: 0 }),
+    fat_g: v.optNum(b, "fat_g", { min: 0 }),
+    serving_label: v.optStr(b, "serving_label"),
+    quantity: v.optNum(b, "quantity", { gt: 0, max: 100 }),
+    meal: v.optOneOf(b, "meal", MEALS),
+  }).filter(([, x]) => x !== undefined));
+  return reactToLog("food", u, tz, async () => {
+    const db = sql();
+    const [existing] = await db<Row[]>`select * from food_logs where id = ${id} and user_id = ${u.id}`;
+    if (!existing) throw notFound();
+    // Changing quantity scales macros proportionally when macros aren't explicitly provided.
+    if ("quantity" in updates && !MACROS.some(k => k in updates)) {
+      const f = updates.quantity / (existing.quantity || 1);
+      for (const k of [...MACROS, "fiber_g", "sugar_g", "sodium_mg"]) if (existing[k] != null) updates[k] = pyRound(existing[k] * f, 1);
+    }
+    if (Object.keys(updates).length) await db`update food_logs set ${db(updates as never)} where id = ${id}`;
+    const [row] = await db<Row[]>`select * from food_logs where id = ${id}`;
+    return foodOut(row, tz);
+  });
+});
+
+post("/food/:log_id/duplicate", async ({ user, params, query, tz }) => {
+  const u = await user();
+  const id = oid(params.log_id, "log id");
+  const mealQ = query.get("meal");
+  if (mealQ !== null && !MEALS.includes(mealQ as Meal))
+    throw new ValidationError([{ loc: ["query", "meal"], msg: `Input should be ${MEALS.map(m => `'${m}'`).join(", ")}`, type: "literal_error" }]);
+  return reactToLog("food", u, tz, async () => {
+    const db = sql();
+    const [existing] = await db<Row[]>`select * from food_logs where id = ${id} and user_id = ${u.id}`;
+    if (!existing) throw notFound();
+    const d = { ...existing, id: newId(), logged_at: nowUtc(), meal: mealQ || inferMeal(tz) };
+    await insertFoods([d]);
+    const unlocked = await afterLog(u, tz);
+    return { ...foodOut(d, tz), unlocked };
+  });
+}, 201);
+
+del("/food/:log_id", async ({ user, params, tz }) => {
+  const u = await user();
+  const id = oid(params.log_id, "log id");
+  return reactToLog("food", u, tz, async () => {
+    const r = await sql()`delete from food_logs where id = ${id} and user_id = ${u.id}`;
+    if (!r.count) throw notFound();
+    return { deleted: true };
+  });
+});
