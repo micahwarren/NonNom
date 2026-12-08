@@ -121,3 +121,18 @@ test("feed and reactions", async () => {
   assert.equal((await call("POST", `/social/posts/${pid}/react`, { token: stranger.token, body: { type: "fire" } })).status, 403);
   assert.equal((await call("POST", `/social/posts/${"0".repeat(24)}/react`, { token: stranger.token, body: { type: "fire" } })).status, 404);
 });
+
+test("report a user: stored, blocks by default, not yourself", async () => {
+  const e = await user("rep-e@x.com", "reporter_e");
+  const f = await user("rep-f@x.com", "reported_f");
+  await call("POST", "/social/friends/request", { token: e.token, body: { username: "reported_f" } });
+  await call("POST", "/social/friends/request", { token: f.token, body: { username: "reporter_e" } });
+  let r = await call("POST", "/social/report", { token: e.token, body: { user_id: f.id, reason: "harassment", details: "rude name" } });
+  assert.deepEqual([r.status, r.data], [201, { reported: true, blocked: true }]);
+  const [rep] = await db.sql`select reporter, reported, reason, details from reports where reporter = ${e.id}`;
+  assert.deepEqual({ ...rep }, { reporter: e.id, reported: f.id, reason: "harassment", details: "rude name" });
+  assert.equal((await db.sql`select 1 from blocks where blocker = ${e.id} and blocked = ${f.id}`).length, 1);
+  assert.equal((await db.sql`select 1 from friendships where ${e.id} = any(users) and ${f.id} = any(users)`).length, 0);
+  r = await call("POST", "/social/report", { token: e.token, body: { user_id: e.id } });
+  assert.equal(r.status, 400);
+});

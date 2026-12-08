@@ -6,7 +6,7 @@ import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/th
 import { api, ReactionType, SocialPost, SocialUser } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { BuddyAvatar } from "@/src/buddy";
-import { Button, Card, EmptyState, ErrorState, Icon, IconName, ScreenHeader, Segmented, Skeleton, useToast } from "@/src/ui";
+import { Button, Card, Chip, EmptyState, ErrorState, Icon, IconName, ScreenHeader, Segmented, Sheet, Skeleton, useToast } from "@/src/ui";
 import { AnalyticsEvent, track } from "@/src/analytics";
 import { dayName } from "@/src/units";
 
@@ -110,6 +110,7 @@ function FriendsList() {
   const [results, setResults] = useState<SocialUser[] | null>(null);
   const [data, setData] = useState<{ friends: SocialUser[]; incoming: SocialUser[]; outgoing: SocialUser[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<SocialUser | null>(null);
 
   const load = useCallback(async () => { setErr(null); try { setData(await api.friends()); } catch (e: any) { setErr(e.message); } }, []);
   useEffect(() => { load(); }, [load]);
@@ -162,6 +163,7 @@ function FriendsList() {
               <View style={{ flexDirection: "row", gap: 6 }}>
                 <Button title="Accept" size="sm" onPress={() => act(() => api.acceptFriend(u.request_id!), `You and ${u.name} are friends`, "friend_added")} testID={`accept-${i}`} />
                 <Button title="" icon="close" size="sm" variant="ghost" onPress={() => act(() => api.removeFriend(u.request_id!), "Declined")} accessibilityLabel="Decline" />
+                <Button title="" icon="flag-outline" size="sm" variant="ghost" onPress={() => setReporting(u)} accessibilityLabel={`Report ${u.name}`} testID={`report-request-${i}`} />
               </View>} />)}
           </Card>
         )}
@@ -169,17 +171,48 @@ function FriendsList() {
           <Card style={{ gap: spacing.sm }}>
             <Text style={styles.section}>Your friends · {data.friends.length}</Text>
             {data.friends.length === 0 && <Text style={styles.meta}>No friends yet. Search for a username or share your invite code.</Text>}
-            {data.friends.map((u, i) => <Row key={u.id} u={u} index={i} right={<FriendMenu u={u} onRemove={() => act(() => api.removeFriend(u.request_id!), "Friend removed")} onBlock={() => act(() => api.blockUser(u.id), "User blocked")} />} />)}
+            {data.friends.map((u, i) => <Row key={u.id} u={u} index={i} right={<FriendMenu u={u} onRemove={() => act(() => api.removeFriend(u.request_id!), "Friend removed")} onBlock={() => act(() => api.blockUser(u.id), "User blocked")} onReport={() => setReporting(u)} />} />)}
             {data.outgoing.length > 0 && <Text style={[styles.section, { marginTop: spacing.sm }]}>Pending</Text>}
             {data.outgoing.map((u, i) => <Row key={u.id} u={u} index={i} right={<Button title="Cancel" size="sm" variant="ghost" onPress={() => act(() => api.removeFriend(u.request_id!), "Request cancelled")} />} />)}
           </Card>
         )}
+        <ReportSheet u={reporting} onClose={() => setReporting(null)} onDone={load} />
       </View>
     } />
   );
 }
 
-function FriendMenu({ u, onRemove, onBlock }: { u: SocialUser; onRemove: () => void; onBlock: () => void }) {
+// Report someone (App Store guideline 1.2): pick a reason; blocking them too is on by default.
+const REPORT_REASONS: { value: "inappropriate" | "harassment" | "spam" | "other"; label: string }[] = [
+  { value: "inappropriate", label: "Inappropriate name" }, { value: "harassment", label: "Harassment" }, { value: "spam", label: "Spam" }, { value: "other", label: "Something else" },
+];
+function ReportSheet({ u, onClose, onDone }: { u: SocialUser | null; onClose: () => void; onDone: () => void }) {
+  const { styles } = useThemeStyles(createStyles);
+  const toast = useToast();
+  const [reason, setReason] = useState<(typeof REPORT_REASONS)[number]["value"] | null>(null);
+  const [block, setBlock] = useState(true);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (u) { setReason(null); setBlock(true); } }, [u?.id]);
+  async function send() {
+    if (!u || !reason) return;
+    setBusy(true);
+    try { await api.reportUser(u.id, reason, block); toast.show(block ? "Reported and blocked" : "Reported. Thanks for letting us know.", { icon: "checkmark-circle" }); onClose(); onDone(); }
+    catch (e: any) { toast.show(e.message ?? "Couldn't send the report", { icon: "alert-circle" }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Sheet visible={!!u} onClose={onClose} title={u ? `Report ${u.name}` : undefined} testID="report-sheet">
+      <Text style={styles.meta}>What's wrong? We review every report.</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginVertical: spacing.md }}>
+        {REPORT_REASONS.map(r => <Chip key={r.value} label={r.label} selected={reason === r.value} onPress={() => setReason(r.value)} testID={`report-reason-${r.value}`} />)}
+      </View>
+      <Chip label={`Also block ${u?.name ?? ""}`} icon={block ? "checkmark-circle" : "ellipse-outline"} selected={block} onPress={() => setBlock(b => !b)} testID="report-block" />
+      <Button title="Send report" variant="danger" onPress={send} loading={busy} disabled={!reason} style={{ marginTop: spacing.md }} testID="report-send" />
+    </Sheet>
+  );
+}
+
+function FriendMenu({ u, onRemove, onBlock, onReport }: { u: SocialUser; onRemove: () => void; onBlock: () => void; onReport: () => void }) {
   const { colors, styles } = useThemeStyles(createStyles);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"remove" | "block" | null>(null);
@@ -188,6 +221,7 @@ function FriendMenu({ u, onRemove, onBlock }: { u: SocialUser; onRemove: () => v
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <Button title={confirm === "remove" ? "Confirm" : "Remove"} size="sm" variant={confirm === "remove" ? "danger" : "ghost"} onPress={() => (confirm === "remove" ? onRemove() : setConfirm("remove"))} testID="friend-remove" />
       <Button title={confirm === "block" ? "Confirm" : "Block"} size="sm" variant={confirm === "block" ? "danger" : "ghost"} onPress={() => (confirm === "block" ? onBlock() : setConfirm("block"))} testID="friend-block" />
+      <Button title="Report" size="sm" variant="ghost" onPress={() => { setOpen(false); setConfirm(null); onReport(); }} testID="friend-report" />
       <Pressable onPress={() => { setOpen(false); setConfirm(null); }} style={styles.menuBtn} accessibilityRole="button" accessibilityLabel="Close options"><Icon name="close" size={18} color={colors.textSecondary} /></Pressable>
     </View>
   );

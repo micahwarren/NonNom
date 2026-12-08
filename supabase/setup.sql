@@ -174,6 +174,17 @@ create table if not exists public.blocks (
   unique (blocker, blocked)
 );
 
+-- Reports of other users (App Store guideline 1.2). Reviewed by the owner in the Supabase dashboard.
+create table if not exists public.reports (
+  id text primary key,
+  reporter text not null references public.profiles(id) on delete cascade,
+  reported text not null,
+  reason text not null,
+  details text,
+  created_at timestamptz not null default now()
+);
+create index if not exists reports_reported on public.reports (reported);
+
 create table if not exists public.referrals (
   id text primary key,
   referrer_id text,
@@ -252,7 +263,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['profiles','food_logs','water_logs','exercise_logs','weight_logs','ai_usage','analytics_events',
-    'mood_checkins','saved_meals','friendships','blocks','referrals','social_posts','push_tokens','push_log',
+    'mood_checkins','saved_meals','friendships','blocks','reports','referrals','social_posts','push_tokens','push_log',
     'billing_events','search_cache','product_cache']
   loop
     execute format('alter table public.%I enable row level security', t);

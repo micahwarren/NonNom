@@ -6,6 +6,7 @@ import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
 import { useThemeStyles } from "@/src/theme";
 import { Button } from "@/src/ui";
 import { AUTH_REDIRECT, supabase } from "@/src/supabase";
+import { upgradedFromLegacy } from "@/src/auth-storage";
 
 export default function Login() {
   const { colors, styles } = useThemeStyles(createAuthStyles);
@@ -37,6 +38,7 @@ export default function Login() {
   return (
     <AuthScreen>
       <Text style={styles.title}>Welcome back</Text>
+      {upgradedFromLegacy && <Text style={styles.note} testID="login-upgraded">NomNom just got a big update, so please log in once more. Your history is all here.</Text>}
 
       <View style={styles.field}>
         <Text style={styles.label}>Email</Text>

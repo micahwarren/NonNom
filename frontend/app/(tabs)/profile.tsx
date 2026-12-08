@@ -155,7 +155,7 @@ export default function Profile() {
           <Row icon="notifications-outline" title="Notifications" onPress={() => setSheet("notifications")} testID="row-notifications" />
           <Row icon="shield-checkmark-outline" title="Privacy" onPress={() => setSheet("privacy")} testID="row-privacy" />
           <Row icon="swap-horizontal-outline" title="Units" subtitle={units === "metric" ? "Metric" : "Imperial"} onPress={() => setSheet("units")} testID="row-units" />
-          <Row icon="help-circle-outline" title="Contact support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomnom.app")} />
+          <Row icon="help-circle-outline" title="Contact support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomappsllc.com")} />
           <Row icon="log-out-outline" title="Log out" onPress={signOut} testID="logout" />
           <Row icon="trash-outline" title="Delete account" danger onPress={() => setSheet("delete")} testID="row-delete" />
         </Card>

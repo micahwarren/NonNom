@@ -1,7 +1,7 @@
 // Social: friends, requests, blocks, invites/referrals, privacy-aware feed, positive reactions, side-by-side Buddies
 // (ported from routes_social.py; all paths under /social).
 import { randomBytes } from "node:crypto";
-import { APP_PUBLIC_URL, HttpError, json, newId, nowUtc, oid, pyIso, sql } from "../core";
+import { APP_PUBLIC_URL, HttpError, json, log, newId, nowUtc, oid, pyIso, sql } from "../core";
 import { del, get, post, qStr, v } from "../router";
 import type { User } from "../auth";
 import { DEFAULT_EQUIPPED, effectiveStreak, equippedFor } from "../nutrition";
@@ -129,6 +129,29 @@ post("/social/block", async ({ user, body }) => {
     on conflict (blocker, blocked) do nothing`;
   await sql()`delete from friendships where pair_key = ${pairKey(u.id, target)}`;
   return { blocked: true };
+}, 201);
+
+// Report someone (App Store guideline 1.2). Optionally blocks them too, which also ends the friendship.
+const REPORT_REASONS = ["inappropriate", "harassment", "spam", "other"] as const;
+post("/social/report", async ({ user, body }) => {
+  const u = await user();
+  const b = await body();
+  const target = oid(v.str(b, "user_id"));
+  const reason = v.oneOf(b, "reason", REPORT_REASONS, "other");
+  const details = v.optStr(b, "details", { max: 500 }) ?? null;
+  const alsoBlock = b.block === undefined ? true : v.bool(b, "block");
+  if (target === u.id) throw new HttpError(400, "You can't report yourself");
+  const db = sql();
+  const [{ n }] = await db<{ n: number }[]>`select count(*)::int n from reports where reporter = ${u.id} and created_at > now() - interval '1 day'`;
+  if (n >= 20) throw new HttpError(429, "You've sent a lot of reports today. Try again tomorrow.");
+  await db`insert into reports (id, reporter, reported, reason, details, created_at) values (${newId()}, ${u.id}, ${target}, ${reason}, ${details}, ${nowUtc()})`;
+  if (alsoBlock) {
+    await db`insert into blocks (id, blocker, blocked, created_at) values (${newId()}, ${u.id}, ${target}, ${nowUtc()})
+      on conflict (blocker, blocked) do nothing`;
+    await db`delete from friendships where pair_key = ${pairKey(u.id, target)}`;
+  }
+  log.warn("user report", { reason, reported: target }); // shows up in Vercel logs for a quick look
+  return { reported: true, blocked: alsoBlock };
 }, 201);
 
 get("/social/blocks", async ({ user, tz }) => {

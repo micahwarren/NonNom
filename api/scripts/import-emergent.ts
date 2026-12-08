@@ -124,6 +124,16 @@ function toColumn(value: any, col: Col): any {
 
 async function main() {
   const data = await download();
+  // The old backend seeded a demo login with a published password. Never carry it into production.
+  const SKIP_EMAILS = new Set(["demo@nomnom.app"]);
+  const skipped = new Set((data.users ?? []).filter(u => SKIP_EMAILS.has(String(u.email ?? "").toLowerCase())).map(u => String(u._id)));
+  if (skipped.size) {
+    for (const coll of Object.keys(data)) {
+      data[coll] = (data[coll] ?? []).filter((d: any) => !skipped.has(String(d._id)) && !skipped.has(String(d.user_id ?? ""))
+        && !(Array.isArray(d.users) && d.users.some((x: unknown) => skipped.has(String(x)))));
+    }
+    console.log(`Skipping ${skipped.size} demo account(s) and their data.`);
+  }
   if (DRY) { console.log(`\nDry run: downloaded to ./${OUT}. Nothing written to Supabase.`); return; }
 
   const sql = postgres(need("DATABASE_URL"), { prepare: false, max: 4, onnotice: () => {} });

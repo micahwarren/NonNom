@@ -12,9 +12,17 @@ export async function getToken(): Promise<string | null> {
 export async function clearToken() {
   if (supabaseConfigured) await supabase().auth.signOut({ scope: "local" }).catch(() => {});
 }
+// True for this app session when the old version's login was found (and removed): the person updated from 1.0 and
+// has to log in once more. The login screen then explains why.
+export let upgradedFromLegacy = false;
 export async function clearLegacyToken() {
   try {
-    if (Platform.OS === "web") globalThis.window?.localStorage.removeItem(LEGACY_KEY);
-    else await SecureStore.deleteItemAsync(LEGACY_KEY);
+    if (Platform.OS === "web") {
+      if (globalThis.window?.localStorage.getItem(LEGACY_KEY)) upgradedFromLegacy = true;
+      globalThis.window?.localStorage.removeItem(LEGACY_KEY);
+    } else {
+      if (await SecureStore.getItemAsync(LEGACY_KEY)) upgradedFromLegacy = true;
+      await SecureStore.deleteItemAsync(LEGACY_KEY);
+    }
   } catch {}
 }

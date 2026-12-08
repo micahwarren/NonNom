@@ -157,6 +157,8 @@ export const api = {
   sendFriendRequest: (username: string) => request<{ status: string; request_id: string }>("/social/friends/request", { method: "POST", body: json({ username }) }),
   acceptFriend: (requestId: string) => request<{ status: string }>(`/social/friends/${requestId}/accept`, { method: "POST" }),
   removeFriend: (requestId: string) => request<{ deleted: boolean }>(`/social/friends/${requestId}`, { method: "DELETE" }),
+  reportUser: (userId: string, reason: "inappropriate" | "harassment" | "spam" | "other", block = true) =>
+    request<{ reported: boolean; blocked: boolean }>("/social/report", { method: "POST", body: json({ user_id: userId, reason, block }) }),
   blockUser: (userId: string) => request<{ blocked: boolean }>("/social/block", { method: "POST", body: json({ user_id: userId }) }),
   invite: () => request<{ code: string; url: string | null; friends_joined: number }>("/social/invite"),
   redeemInvite: (code: string) => request<{ connected: boolean }>("/social/invite/redeem", { method: "POST", body: json({ code }) }),

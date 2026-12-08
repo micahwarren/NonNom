@@ -11,9 +11,10 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.nomappsllc.nomnom",
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan meals to log nutrition instantly",
-        "NSPhotoLibraryUsageDescription": "Pick a food photo to log nutrition",
-        "NSUserNotificationsUsageDescription": "Get gentle meal, streak and friend reminders"
+        "NSCameraUsageDescription": "NomNom uses the camera to photograph meals and scan food barcodes.",
+        "NSPhotoLibraryUsageDescription": "NomNom uses your photos so you can log a meal from a picture.",
+        "NSUserNotificationsUsageDescription": "Meal, streak and friend reminders you choose to turn on.",
+        "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -30,8 +31,10 @@
       "package": "com.nomappsllc.nomnom",
       "permissions": [
         "CAMERA",
-        "POST_NOTIFICATIONS",
-        "READ_EXTERNAL_STORAGE"
+        "POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -58,14 +61,17 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan meals to log nutrition instantly"
+          "cameraPermission": "NomNom uses the camera to photograph meals and scan food barcodes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Pick a food photo to log nutrition",
-          "cameraPermission": "Scan meals to log nutrition instantly"
+          "photosPermission": "NomNom uses your photos so you can log a meal from a picture.",
+          "cameraPermission": "NomNom uses the camera to photograph meals and scan food barcodes.",
+          "microphonePermission": false
         }
       ],
       "expo-sharing",

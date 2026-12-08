@@ -46,10 +46,17 @@ export default function Paywall() {
       await syncPremium();
       const info = await purchase(pkg);
       if (!info.entitlements.active.pro) throw new Error("Purchase completed without an active Premium entitlement. Please restore purchases or contact support.");
-      await syncPremium({ userId: user.id, info });
+      // The store has charged at this point, so never report the purchase as failed. If our server is slow to hear
+      // about it, keep trying in the background (the app also re-checks every time it comes to the foreground).
       track("subscription_started", { package: pkg.identifier });
       setPurchaseComplete(true);
-      toast.show("Welcome to NomNom Premium", { icon: "sparkles" });
+      try {
+        await syncPremium({ userId: user.id, info });
+        toast.show("Welcome to NomNom Premium", { icon: "sparkles" });
+      } catch {
+        toast.show("Purchase complete. Premium will switch on in a moment.", { icon: "sparkles" });
+        for (const wait of [5000, 15000, 45000]) setTimeout(() => { void syncPremium().catch(() => {}); }, wait);
+      }
     } catch (e: any) {
       if (e?.userCancelled) return;
       if (String(e?.message).includes("identity_not_ready")) setError("We couldn't link this purchase to your account yet. Please sign out and back in, then try again.");

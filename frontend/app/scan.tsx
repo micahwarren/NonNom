@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
 import { AiItem, api, Meal } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
@@ -34,15 +35,17 @@ export default function Scan() {
     setError(null); setResult(null); setPermDenied(false);
     const perm = source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) { setPermDenied(true); return; }
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], allowsEditing: true, quality: 0.6, base64: true };
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], allowsEditing: true, quality: 0.8 };
     const res = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (res.canceled || !res.assets?.[0]) return;
     const asset = res.assets[0];
     setImageUri(asset.uri);
-    if (!asset.base64) return setError({ msg: "That photo couldn't be opened. Try another one.", status: 0 });
     setAnalyzing(true); track("ai_scan_started");
     try {
-      const r = await api.analyzePhoto(asset.base64);
+      // Full-size iPhone photos are several MB; the server takes at most ~4 MB. 1600 px is plenty to recognise food.
+      const base64 = await shrinkPhoto(asset.uri, asset.width, asset.height);
+      if (!base64) { setError({ msg: "That photo couldn't be opened. Try another one.", status: 0 }); return; }
+      const r = await api.analyzePhoto(base64);
       track("ai_scan_completed", { items: r.items.length });
       setResult({ scan_id: r.scan_id, items: r.items, meal: r.suggested_meal, image_path: r.image_path, confidence: r.confidence });
     } catch (e: any) { setError({ msg: e.message ?? "Try a clearer, closer photo, or add it another way.", status: e.status ?? 0 }); } finally { setAnalyzing(false); }
@@ -143,3 +146,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   overlayText: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.md },
   errTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
 });
+
+// Longest side at most 1600 px, JPEG at 70%: well under the upload limit and still sharp enough for the AI.
+async function shrinkPhoto(uri: string, width?: number, height?: number): Promise<string | null> {
+  try {
+    const ctx = ImageManipulator.manipulate(uri);
+    const longest = Math.max(width ?? 0, height ?? 0);
+    if (!longest || longest > 1600) ctx.resize((width ?? 0) >= (height ?? 0) ? { width: 1600 } : { height: 1600 });
+    const image = await ctx.renderAsync();
+    const out = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
+    return out.base64 ?? null;
+  } catch { return null; }
+}
