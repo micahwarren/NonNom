@@ -29,6 +29,7 @@ for (const f of [".env.local", ".env"]) {
   }
 }
 const DRY = process.argv.includes("--dry-run");
+const FORCE = process.argv.includes("--force");
 const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(`Missing ${k} (put it in api/.env.local)`); process.exit(1); } return v; };
 const EMERGENT = need("EMERGENT_URL").replace(/\/+$/, "");
 const TOKEN = need("MIGRATION_EXPORT_TOKEN");
@@ -140,6 +141,14 @@ async function main() {
   const supa = createClient(need("SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
   const report: string[] = [];
   const userIds = new Set((data.users ?? []).map(u => u._id));
+  // Safety: once people use the new app, Supabase holds newer data than Emergent. A re-run would overwrite it.
+  const exportedLogs = (data.food_logs ?? []).map((d: any) => String(d._id));
+  const [{ n: newer }] = await sql`select count(*)::int as n from food_logs where not (id = any(${exportedLogs}))`;
+  if (newer > 0 && !FORCE) {
+    console.error(`\nStopped: Supabase already has ${newer} food log(s) that are not in the Emergent export, so people are using the new app.`
+      + `\nRunning the import now would overwrite their newer data. If this is still a practice copy, wipe it first or pass --force.`);
+    await sql.end(); process.exit(1);
+  }
 
   for (const coll of ORDER) {
     const docs = data[coll];

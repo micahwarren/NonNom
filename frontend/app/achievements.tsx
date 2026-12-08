@@ -10,7 +10,7 @@ export default function Achievements() {
   const router = useRouter();
   const [data, setData] = useState<{ achievements: Achievement[]; unlocked_count: number; total: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const load = () => api.achievements().then(setData).catch(e => setErr(e.message));
+  const load = () => { setErr(null); api.achievements().then(setData).catch(e => setErr(e.message)); };
   useEffect(() => { load(); }, []);
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>

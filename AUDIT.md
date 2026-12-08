@@ -1,10 +1,26 @@
 # NomNom audit — December 8, 2026
 
 Scope: the app (`frontend/`), the new API (`api/`), the database (`supabase/`), the move off Emergent (`api/scripts/import-emergent.ts`, `MIGRATION.md`), and the build and release setup.
-The audit was read-only and nothing was changed. Both type checks pass.
+The original audit was read-only. The status below was added after the fixes on the night of December 8.
 "Needs check" means the problem depends on setup or on a real device, so it should be confirmed before fixing.
 
 Legend: 🔴 must fix before 1.1.0 ships · 🟠 should fix before 1.1.0 · 🟡 later / nice to have
+
+
+## Status after the overnight fixes
+
+**Fixed in code and deployed to the API:** #2, #3, #4, #5, #6 (encryption flag added; iPad stays on because 1.0 supported it), #7 (no live RevenueCat answer means no Premium), #8 (AI slots reserved before calling, mood AI capped at 10 a day, rolling 24-hour cap), #9, #10, #11, #12, #13, #15, #16, #17, #18, #19, #20, #21, #22, #23, #24, #25 (age check, signup analytics, Achievements retry, strong passwords already on), #30–#34 (runbook reordered; the importer now refuses to run once Supabase has newer logs than Emergent, unless `--force`).
+Also fixed overnight: user reports with a `reports` table, photo shrinking before upload, a sign-out that clears push, reminders and widget, and the "Can't connect" screen.
+
+**Needs the owner:**
+- #1: fill in the legal placeholders (company address, contact email, privacy contact email, governing law state, minimum age). The banner and placeholders go once these are in.
+- #26, #27: `eas init`, `EXPO_TOKEN` in GitHub, and the App Store Connect API key, widget signing and push key in `eas credentials`.
+- #28: a custom API domain (for example `api.nomappsllc.com`) before building 1.1.0.
+- #6/#34: Supabase Pro before switch day.
+- Section 6: add `REVENUECAT_SECRET_API_KEY`, `USDA_API_KEY` and `APP_PUBLIC_URL` in Vercel. Without the RevenueCat key, nobody can get Premium from the server's check.
+- Create the `support@nomappsllc.com` mailbox.
+
+**Still open (lower priority):** #14 (sandbox purchases grant Premium; handy for TestFlight), #29 (brand fonts not loaded), #31 (one bad row still stops the import; the practice copy will show it), #35 (check old passwords during the practice copy), a per-IP rate limit (use the Vercel firewall), size caps on saved meals, and a low-risk push-token takeover.
 
 ---
 

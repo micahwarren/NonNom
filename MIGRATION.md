@@ -55,7 +55,7 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
    - Authorization header: `Bearer ` followed by the same value as REVENUECAT_WEBHOOK_AUTH.
 5. Still in RevenueCat, open the iOS app settings and check that the **In-App Purchase key (P8)** is uploaded.
 
-## 4. Copy the data from Emergent
+## 4. Practice copy from Emergent
 This step needs the export endpoints from this branch running on Emergent.
 1. On Emergent:
    1. Deploy this branch.
@@ -69,34 +69,40 @@ This step needs the export endpoints from this branch running on Emergent.
    - `SUPABASE_SERVICE_ROLE_KEY`
 3. Do a practice copy. In the `api/` folder, run `npm install`, then `npx tsx scripts/import-emergent.ts`.
    - Read the summary. Every user should be present with the same ID.
-   - The script saves a full local backup in `api/emergent-export/`. Keep that folder private.
-   - Running it again is safe.
-4. Do the final copy on the day you switch:
-   1. On Emergent, set `MAINTENANCE_MODE=true` so nothing changes while you copy.
-   2. Run the script again.
-   3. Users whose old password couldn't be carried over are listed in `emergent-export/needs-password-reset.txt`. They tap **Forgot password?** once.
+   - The script saves a full local backup in `api/emergent-export/`. Keep that folder private and encrypted (for example an encrypted disk image).
+   - Use the practice copy to test the app in step 5. It is not the real data yet.
 
-## 5. Ship app 1.1.0
+## 5. Build 1.1.0 and get it approved (do not release yet)
 1. In `frontend/`, run `npx eas-cli init`. It adds the EAS project ID to `app.json`; commit that change.
 2. Add the app's public settings to EAS (`eas env:create --environment production ...`). The full list is in `frontend/env.example`:
-   - `EXPO_PUBLIC_BACKEND_URL`: the Vercel API address
+   - `EXPO_PUBLIC_BACKEND_URL`: the API address. Use your own domain (for example `https://api.nomappsllc.com`), not the `vercel.app` one: it is baked into every build.
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - The two RevenueCat public keys
-3. Run `npx eas-cli credentials` once for iOS to set up signing for `com.nomappsllc.nomnom`.
+3. Run `npx eas-cli credentials` once for iOS to set up signing for `com.nomappsllc.nomnom` and the widget `com.nomappsllc.nomnom.NomWidget`, plus the push key.
 4. In GitHub, go to **Settings → Secrets → Actions** and add `EXPO_TOKEN`. Create it at expo.dev → Access tokens.
 5. In GitHub, go to **Actions → "TestFlight on a hosted Mac" → Run workflow**.
-6. Test the TestFlight build:
+6. Test the TestFlight build against the practice copy:
    - Log in as an existing user.
    - Sign up as a new user and confirm the email.
    - Use Forgot password.
-   - Scan a meal.
+   - Scan a meal, and log food on yesterday and tomorrow.
    - Restore purchases.
    - Get a reminder.
-7. Submit 1.1.0 for review.
-8. Once 1.1.0 is live, set `MIN_APP_VERSION=1.1.0` in Vercel. Older installs will then be asked to update.
+7. Submit 1.1.0 for review with **"Manually release this version"** selected. Wait for approval.
 
-## 6. Leave Emergent
+## 6. Switch day: final copy and release
+Do these in one sitting, in this order.
+1. Upgrade Supabase to Pro (daily backups) if you have not already.
+2. On Emergent, set `MAINTENANCE_MODE=true` and turn off its reminder scheduler, so nothing changes and nobody gets double reminders.
+3. Wipe the practice data so test sign-ups and test logs do not mix with real ones. In the Supabase SQL Editor, delete the rows in the app tables (profiles, food_logs, and the rest) and the practice logins in **Authentication → Users**. Keep the schema.
+4. Run `npx tsx scripts/import-emergent.ts` again. Check the summary: every user present with the same ID, no errors.
+5. Users whose old password couldn't be carried over are listed in `emergent-export/needs-password-reset.txt`. They tap **Forgot password?** once.
+6. In App Store Connect, release 1.1.0.
+7. Once 1.1.0 is live, set `MIN_APP_VERSION=1.1.0` in Vercel. Older 1.1+ installs will then be asked to update.
+8. From now on Supabase holds the real data. **Never run the import again**: it would overwrite newer changes with old Emergent data.
+
+## 7. Leave Emergent
 Do this once 1.1.0 has been live for a week or two:
 1. Shut the Emergent backend down. Installs of 1.0 still call Emergent, and 1.0 has no update prompt. After the shutdown those users get errors until they update from the App Store. With about 5 active users, the simplest fix is to email them before the switch.
 2. Remove `MIGRATION_EXPORT_TOKEN`.
