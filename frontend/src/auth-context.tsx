@@ -7,12 +7,15 @@ import { clearLegacyToken } from "./auth-storage";
 import { AUTH_REDIRECT, authMessage, supabase, supabaseConfigured } from "./supabase";
 import { rcEnabled, REVENUECAT_ENTITLEMENT_IDENTIFIER, useSubscription } from "./revenuecat";
 import { track } from "./analytics";
-import { syncReminders } from "./reminders";
-import { registerForPush } from "./push";
+import { clearReminders, syncReminders } from "./reminders";
+import { registerForPush, unregisterPush } from "./push";
+import { clearWidget } from "./widget-sync";
 
 type PurchaseSnapshot = { userId: string; info: CustomerInfo };
 type AuthCtx = {
   user: PublicUser | null; loading: boolean; isPremium: boolean;
+  /** Signed in, but the account couldn't be loaded (offline or the server is down). */
+  offline: boolean; retry: () => Promise<void>;
   purchaseIdentityError: string | null;
   syncPremium: (purchase?: PurchaseSnapshot) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
@@ -26,6 +29,7 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<PublicUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
   const [purchaseIdentityError, setPurchaseIdentityError] = useState<string | null>(null);
   const userRef = useRef<PublicUser | null>(null);
   const binding = useRef<string | null>(null);
@@ -64,8 +68,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         binding.current = account.id;
         const premium = !!info.entitlements.active[REVENUECAT_ENTITLEMENT_IDENTIFIER];
         // A resolved SDK snapshot, not cached UI flags, determines the mirror.
-        const synced = await api.syncEntitlement(premium);
+        let synced = await api.syncEntitlement(premium);
         if (userRef.current?.id !== account.id) return;
+        // A fresh purchase reaches the server through RevenueCat's webhook a few seconds later; wait for it.
+        for (let i = 0; premium && synced.plan !== "premium" && i < 8; i++) {
+          await new Promise(r => setTimeout(r, 2000));
+          if (userRef.current?.id !== account.id) return;
+          synced = await api.me();
+        }
         await updateIdentity(account.id, info);
         setUser(synced);
         setPurchaseIdentityError(null);
@@ -82,16 +92,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setUser, updateIdentity]);
 
   useEffect(() => registerEntitlementSync(syncPremium), [syncPremium]);
+  // Load the signed-in account. A network failure is not a sign-out: show "can't connect" and try again later.
+  const restore = useCallback(async () => {
+    try {
+      if (await getAuthToken()) { setUser(await api.me()); }
+      setOffline(false);
+    } catch (error: any) {
+      if (error?.status === 401) { await clearAuthToken(); setOffline(false); }
+      else setOffline(true);
+    }
+  }, [setUser]);
   useEffect(() => {
     let active = true;
     (async () => {
-      try {
-        await clearLegacyToken();
-        if (await getAuthToken()) {
-          const restored = await api.me();
-          if (active) setUser(restored);
-        }
-      } catch (error: any) { if (error?.status === 401) await clearAuthToken(); }
+      try { await clearLegacyToken(); await restore(); }
       finally { if (active) setLoading(false); }
     })();
     // Sign-ins that finish outside the login screen (email confirmation link) and sessions that end elsewhere.
@@ -102,7 +116,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }).data.subscription : null;
     return () => { active = false; sub?.unsubscribe(); };
-  }, [setUser]);
+  }, [setUser, restore]);
+  useEffect(() => {
+    if (!offline) return;
+    const sub = AppState.addEventListener("change", state => { if (state === "active") void restore(); });
+    return () => sub.remove();
+  }, [offline, restore]);
 
   useEffect(() => { if (user?.id) void syncPremium().catch(() => {}); }, [user?.id, syncPremium]);
   // SDK listeners also fire after purchase/restore/expiry; compare only confirmed
@@ -117,10 +136,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [syncPremium]);
   useEffect(() => {
-    if (!user || remindersSyncedFor.current === user.id) return;
-    remindersSyncedFor.current = user.id;
+    if (!user) return;
+    const key = `${user.id}:${!!user.onboarding_complete}`;
+    if (remindersSyncedFor.current === key) return;
+    remindersSyncedFor.current = key;
     // Remote push first (tokens rotate, so every app open re-registers); local reminders then skip what the server sends.
-    registerForPush(user.id).catch(() => false).then(() => syncReminders(user.notifications).catch(() => {}));
+    // The permission prompt waits until onboarding is done, so it doesn't greet people the moment they sign up.
+    registerForPush(user.id, { prompt: !!user.onboarding_complete }).catch(() => false)
+      .then(() => user.onboarding_complete ? syncReminders(user.notifications).catch(() => {}) : undefined);
   }, [user]);
 
   async function signIn(email: string, password: string) {
@@ -155,8 +178,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function signOut() {
     // Finish old-account sync before removing its token or changing SDK identity.
     await inFlight.current?.promise.catch(() => {});
+    // Nothing of this account should keep running on the device: server pushes, local reminders, the widget.
+    await unregisterPush();
+    await clearReminders().catch(() => {});
+    clearWidget();
     await clearAuthToken();
-    setUser(null); binding.current = null; remindersSyncedFor.current = null;
+    setUser(null); setOffline(false); binding.current = null; remindersSyncedFor.current = null;
     if (rcEnabled) {
       try { const info = await Purchases.logOut(); await updateIdentity(await Purchases.getAppUserID(), info); }
       catch (error) { setPurchaseIdentityError(String(error)); }
@@ -172,7 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
   // Do not advertise Premium until the backend that enforces limits agrees.
   const isPremium = user?.plan === "premium";
-  return <Ctx.Provider value={{ user, loading, isPremium, purchaseIdentityError, syncPremium, signIn, signUp, signOut, refresh, setUser }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, isPremium, offline, retry: restore, purchaseIdentityError, syncPremium, signIn, signUp, signOut, refresh, setUser }}>{children}</Ctx.Provider>;
 }
 
 export function useAuthToken() {

@@ -3,11 +3,11 @@ import { Linking, Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
-import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
+import { useThemeStyles, ThemeColors, fontSize, radius, spacing, touch } from "@/src/theme";
 import { api, DbFood, Meal } from "@/src/api";
 import { Button, Card, ErrorState, Field, Icon, ScreenHeader } from "@/src/ui";
 import { DbFoodSheet } from "@/src/food-components";
-import { ManualSheet } from "./search";
+import { ManualSheet, addingTo } from "./search";
 import { track } from "@/src/analytics";
 
 type Status = "idle" | "looking" | "found" | "notfound" | "error";
@@ -50,17 +50,17 @@ export default function BarcodeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScreenHeader title="Scan Barcode" onBack={() => router.back()} close subtitle="No AI credits used" />
+      <ScreenHeader title="Scan Barcode" onBack={() => router.back()} close subtitle={addingTo(mealParam, date)} />
       <View style={styles.cameraWrap}>
         {cameraOk ? (
           <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e", "code128"] }} onBarcodeScanned={status === "idle" ? r => lookup(r.data) : undefined} />
         ) : (
           <View style={styles.noCam}>
             <Icon name="camera-outline" size={36} color={colors.muted} />
-            {Platform.OS === "web" ? <Text style={styles.noCamText}>Camera scanning works on iPhone and Android. Enter the barcode below to test the lookup.</Text>
+            {Platform.OS === "web" ? <Text style={styles.noCamText}>Barcode scanning works in the iPhone and Android app. Type the number below instead.</Text>
               : permission && !permission.granted ? (
                 <>
-                  <Text style={styles.noCamText}>NomNom uses the camera to read barcodes so you can log packaged foods instantly.</Text>
+                  <Text style={styles.noCamText}>Allow camera access to scan barcodes on packaged food.</Text>
                   {permission.canAskAgain ? <Button title="Allow camera" onPress={requestPermission} size="sm" /> : <Button title="Open Settings" onPress={() => Linking.openSettings()} size="sm" />}
                 </>
               ) : <Text style={styles.noCamText}>Starting camera…</Text>}
@@ -72,22 +72,22 @@ export default function BarcodeScreen() {
 
       <View style={{ padding: spacing.lg, gap: spacing.md }}>
         {status === "notfound" && (
-          <Card>
-            <ErrorState title="We couldn't find this product." message="It isn't in Open Food Facts yet. You can search by name, enter nutrition from the label, or take a photo." onRetry={reset} />
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <Button title="Search" variant="secondary" size="sm" onPress={() => router.replace(withDate("/search"))} style={{ flex: 1 }} />
-              <Button title="Enter manually" variant="secondary" size="sm" onPress={() => setManual(true)} style={{ flex: 1 }} testID="barcode-manual" />
-              <Button title="Photo" variant="secondary" size="sm" onPress={() => router.replace(withDate("/scan"))} style={{ flex: 1 }} />
+          <Card style={{ padding: 0, paddingBottom: spacing.lg }}>
+            <ErrorState title="Product not found" message="Try searching by name, entering it from the label, or snapping a photo." onRetry={reset} retryTitle="Scan again" />
+            <View style={styles.altRow}>
+              <Button title="Search" variant="secondary" size="sm" onPress={() => router.replace(withDate("/search"))} style={styles.altBtn} />
+              <Button title="Manual" accessibilityLabel="Enter manually" variant="secondary" size="sm" onPress={() => setManual(true)} style={styles.altBtn} testID="barcode-manual" />
+              <Button title="Photo" variant="secondary" size="sm" onPress={() => router.replace(withDate("/scan"))} style={styles.altBtn} />
             </View>
           </Card>
         )}
-        {status === "error" && <Card><ErrorState title="Lookup failed" message={errMsg} onRetry={reset} secondaryTitle="Enter manually" onSecondary={() => setManual(true)} /></Card>}
+        {status === "error" && <Card style={{ padding: 0 }}><ErrorState title="Couldn't look that up" message={errMsg} onRetry={reset} retryTitle="Scan again" secondaryTitle="Enter manually" onSecondary={() => setManual(true)} /></Card>}
         {(status === "idle" || status === "looking") && (
           <>
-            <Text style={styles.help}>Point the camera at a barcode. Nutrition comes from Open Food Facts and is cached for speed.</Text>
+            <Text style={styles.help}>Line up the barcode inside the frame.</Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "flex-end" }}>
-              <View style={{ flex: 1 }}><Field label="Or type the barcode" value={manualCode} onChangeText={setManualCode} keyboardType="number-pad" placeholder="e.g. 3017624010701" testID="barcode-input" /></View>
-              <Button title="Look up" onPress={() => manualCode.length >= 6 && lookup(manualCode)} disabled={manualCode.length < 6 || status === "looking"} testID="barcode-lookup" />
+              <View style={{ flex: 1 }}><Field label="Or type the number" value={manualCode} onChangeText={setManualCode} keyboardType="number-pad" placeholder="e.g. 3017624010701" testID="barcode-input" /></View>
+              <Button title="Look up" onPress={() => manualCode.length >= 6 && lookup(manualCode)} disabled={manualCode.length < 6 || status === "looking"} style={{ height: touch.button }} testID="barcode-lookup" />
             </View>
           </>
         )}
@@ -102,10 +102,12 @@ export default function BarcodeScreen() {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   cameraWrap: { marginHorizontal: spacing.lg, height: 300, borderRadius: radius.lg, overflow: "hidden", backgroundColor: colors.surfaceInverse, alignItems: "center", justifyContent: "center" },
   noCam: { alignItems: "center", gap: spacing.md, padding: spacing.xl },
-  noCamText: { color: colors.onSurfaceInverse, textAlign: "center", fontSize: fontSize.sm, opacity: 0.85, lineHeight: 20 },
+  noCamText: { color: colors.onSurfaceInverse, textAlign: "center", fontSize: fontSize.sm, opacity: 0.9, lineHeight: 20 },
   frame: { position: "absolute", width: 220, height: 140 },
   corner: { position: "absolute", top: 0, left: 0, width: 28, height: 28, borderColor: colors.brandPrimary, borderTopWidth: 3, borderLeftWidth: 3, borderRadius: 4 },
   overlay: { position: "absolute", bottom: spacing.md, backgroundColor: colors.surfaceSecondary, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radius.pill },
   overlayText: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.sm },
+  altRow: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg },
+  altBtn: { flex: 1, paddingHorizontal: spacing.sm },
   help: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
 });

@@ -44,9 +44,10 @@ function UpdateRequired({ config }: { config: AppConfig }) {
   return (
     <View style={[styles.wrap, { backgroundColor: colors.surface, paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} testID="update-required-screen">
       <BuddyAvatar state="doing_well" size={120} />
-      <Text style={styles.title}>Time for an update!</Text>
-      <Text style={styles.p}>This version of NomNom is no longer supported. Update to keep logging. Your history, streak and subscription are all safe.</Text>
-      {url ? <Button title="Update NomNom" icon="download-outline" onPress={() => Linking.openURL(url)} testID="update-now" /> : null}
+      <Text style={styles.title}>Time for an update</Text>
+      <Text style={styles.p}>This version of NomNom is no longer supported. Your history, streak and subscription are safe.</Text>
+      {url ? <Button title="Update NomNom" size="lg" icon="download-outline" onPress={() => Linking.openURL(url)} style={styles.cta} testID="update-now" />
+        : <Text style={styles.p}>Get the latest version from the {Platform.OS === "android" ? "Play Store" : "App Store"}.</Text>}
     </View>
   );
 }
@@ -54,5 +55,6 @@ function UpdateRequired({ config }: { config: AppConfig }) {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { flex: 1, paddingHorizontal: spacing.xl, gap: spacing.md, alignItems: "center", justifyContent: "center" },
   title: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
-  p: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22, textAlign: "center" },
+  p: { fontSize: fontSize.md, color: colors.textSecondary, lineHeight: 22, textAlign: "center", maxWidth: 360 },
+  cta: { alignSelf: "stretch", marginTop: spacing.sm },
 });

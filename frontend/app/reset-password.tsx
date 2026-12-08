@@ -2,10 +2,11 @@
 // with a short-lived recovery session.
 // After saving, every session is signed out (Buildly does the same) and the user logs in with the new password.
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
 import { useThemeStyles } from "@/src/theme";
+import { Button } from "@/src/ui";
 import { authMessage, supabase } from "@/src/supabase";
 
 export default function ResetPassword() {
@@ -35,10 +36,8 @@ export default function ResetPassword() {
   if (done) return (
     <AuthScreen buddy="celebrating">
       <Text style={styles.title}>Password updated</Text>
-      <Text style={styles.subtitle}>Log in with your new password.</Text>
-      <Pressable style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={() => router.replace("/(auth)/login")}>
-        <Text style={styles.ctaText}>Log in</Text>
-      </Pressable>
+      <Text style={styles.subtitle}>Log in with it to continue.</Text>
+      <Button title="Log in" size="lg" onPress={() => router.replace("/(auth)/login")} style={styles.cta} />
     </AuthScreen>
   );
 
@@ -51,15 +50,13 @@ export default function ResetPassword() {
           autoComplete="new-password" textContentType="newPassword" placeholder="At least 8 characters" placeholderTextColor={colors.muted} />
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>Confirm password</Text>
+        <Text style={styles.label}>Confirm new password</Text>
         <TextInput testID="reset-confirm-input" value={confirm} onChangeText={setConfirm} style={styles.input} secureTextEntry
-          autoComplete="new-password" textContentType="newPassword" placeholder="Type it again" placeholderTextColor={colors.muted} />
+          autoComplete="new-password" textContentType="newPassword" placeholder="Type it again" returnKeyType="done" onSubmitEditing={submit} placeholderTextColor={colors.muted} />
       </View>
       {err && <Text style={styles.err} accessibilityRole="alert">{err}</Text>}
-      <Pressable testID="reset-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
-        {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Save password</Text>}
-      </Pressable>
-      <Pressable onPress={() => router.replace("/(auth)/forgot-password")}><Text style={styles.link}>Request a new code</Text></Pressable>
+      <Button title="Save password" size="lg" onPress={submit} loading={busy} style={styles.cta} testID="reset-submit-button" />
+      <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.replace("/(auth)/forgot-password")}><Text style={styles.link}>Request a new code</Text></Pressable>
     </AuthScreen>
   );
 }

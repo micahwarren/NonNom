@@ -71,7 +71,7 @@ export default function Home() {
     try {
       const r = await api.logWater(ml);
       track("water_logged", { ml });
-      toast.show("Added 1 cup of water (250 mL)", { icon: "water", actionTitle: "Undo", onAction: async () => { await api.undoWater(r.id).catch(() => {}); load(); } });
+      toast.show("Added a cup of water", { icon: "water", actionTitle: "Undo", onAction: async () => { await api.undoWater(r.id).catch(() => {}); load(); } });
       if (r.unlocked?.length) toast.show(`Achievement unlocked: ${r.unlocked[0].name}`, { icon: "trophy" });
       load();
     } catch (e: any) { toast.show(e.message ?? "Couldn't log water", { icon: "alert-circle" }); load(); }
@@ -118,7 +118,7 @@ export default function Home() {
             <View style={styles.levelPill} testID="level-pill">
               <Icon name="star" size={12} color={colors.premium} />
               <Text style={styles.levelText}>Level {level}</Text>
-              <Text style={styles.levelSub}>{leveledToday ? "· leveled up today" : "· log today to level up"}</Text>
+              <Text style={styles.levelSub}>{leveledToday ? "· leveled up today" : "· log to level up"}</Text>
             </View>
             {!!summary?.moods?.length && <View style={styles.moodRow} testID="home-mood-row"><Icon name="heart" size={12} color={colors.brandPrimary} /><Text style={styles.moodText}>Feeling {summary.moods.map(m => m.replace("low_energy", "tired").replace(/_/g, " ")).join(" · ")}</Text></View>}
             <View style={styles.headlineRow}>
@@ -135,16 +135,15 @@ export default function Home() {
         <Card style={styles.calCard} testID="calorie-card">
           <View style={styles.rowBetween}>
             <View>
-              <Text style={styles.calBig} testID="stat-remaining">{fmtNum(Math.max(0, remaining))}</Text>
-              <Text style={styles.calSub}>kcal remaining</Text>
+              <Text style={styles.calBig} testID="stat-remaining">{fmtNum(Math.abs(remaining))}</Text>
+              <Text style={styles.calSub}>{remaining < 0 ? "kcal over goal" : "kcal left"}</Text>
             </View>
             <View style={{ alignItems: "flex-end" }}>
               <Text style={styles.calSmall} testID="stat-calories">{fmtNum(eaten)} eaten{burned > 0 ? ` · ${fmtNum(burned)} burned` : ""}</Text>
-              <Text style={styles.calGoal}>Goal {fmtNum(t.calories)}</Text>
+              <Text style={styles.calGoal}>of {fmtNum(t.calories)} goal</Text>
             </View>
           </View>
           <ProgressBar value={eaten / Math.max(t.calories, 1)} color={remaining < 0 ? colors.carbs : colors.brandPrimary} height={12} />
-          {remaining < 0 && <Text style={styles.overNote}>{fmtNum(-remaining)} kcal over target. Tomorrow's a fresh start.</Text>}
           <View style={styles.macroRow}>
             {([["Protein", summary?.protein_g ?? 0, t.protein_g, colors.protein, "macro-protein"], ["Carbs", summary?.carbs_g ?? 0, t.carbs_g, colors.carbs, "macro-carbs"], ["Fat", summary?.fat_g ?? 0, t.fat_g, colors.fat, "macro-fat"]] as [string, number, number, string, string][]).map(([label, v, target, c, tid]) => (
               <View key={label} style={{ flex: 1, gap: 4 }} testID={tid}>
@@ -157,13 +156,13 @@ export default function Home() {
 
         {/* Water */}
         <Card style={styles.waterCard} testID="water-card">
-          <Icon name="water" size={18} color={colors.water} />
+          <View style={styles.waterIcon}><Icon name="water" size={18} color={colors.water} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.waterVal} testID="water-value">{fmtWater(summary?.water_ml ?? 0, units)} <Text style={styles.calGoal}>/ {fmtWater(t.water_ml, units)}</Text></Text>
+            <Text style={styles.waterVal} testID="water-value">{fmtWater(summary?.water_ml ?? 0, units)} <Text style={styles.waterGoal}>/ {fmtWater(t.water_ml, units)}</Text></Text>
             <ProgressBar value={(summary?.water_ml ?? 0) / Math.max(t.water_ml, 1)} color={colors.water} height={6} />
           </View>
           <Pressable testID="water-add-cup" disabled={waterBusy || !summary} onPress={() => quickWater(250)} style={({ pressed }) => [styles.waterBtn, (pressed || waterBusy) && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Add one cup of water, 250 milliliters">
-            <Text style={styles.waterBtnText}>+ 1 cup</Text>
+            <Text style={styles.waterBtnText}>+1 cup</Text>
           </Pressable>
         </Card>
 
@@ -175,12 +174,12 @@ export default function Home() {
         <Button title="Got it" onPress={() => setBuddyInfo(false)} testID="buddy-info-close" style={{ marginTop: spacing.md }} />
       </Sheet>
       <Sheet visible={streakInfo} onClose={() => setStreakInfo(false)} title={`${streak}-day streak`}>
-        <Text style={styles.infoText}>{`Log at least one food a day to keep your streak going. ${nomName} also levels up once per logged day — the higher the level, the cooler ${nomName} looks.`}</Text>
+        <Text style={styles.infoText}>{`Log at least one food each day to keep your streak. Every logged day also levels up ${nomName}.`}</Text>
         <View style={styles.freezeRow} testID="streak-freeze-status">
           <Icon name="shield-checkmark" size={20} color={freeze?.available ? colors.water : colors.muted} />
           <View style={{ flex: 1 }}>
             <Text style={styles.freezeTitle}>Streak Freeze {freeze?.available ? "ready" : "used this week"}</Text>
-            <Text style={styles.infoText}>{freeze?.available ? "If you miss one day this week, your streak is protected automatically." : `Protected ${freeze?.used_on ?? "a missed day"}. A new freeze arrives in ${freeze?.resets_in_days ?? 7} day${(freeze?.resets_in_days ?? 7) === 1 ? "" : "s"}.`}</Text>
+            <Text style={styles.infoText}>{freeze?.available ? "Miss a day this week and your streak stays safe." : `Used on ${freeze?.used_on ?? "a missed day"}. A new one arrives in ${freeze?.resets_in_days ?? 7} day${(freeze?.resets_in_days ?? 7) === 1 ? "" : "s"}.`}</Text>
           </View>
         </View>
         <Button title="See achievements" variant="secondary" onPress={() => { setStreakInfo(false); router.push("/achievements"); }} style={{ marginTop: spacing.md }} />
@@ -204,7 +203,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   levelText: { fontWeight: "800", fontSize: fontSize.sm, color: colors.onSurface },
   levelSub: { fontWeight: "600", fontSize: fontSize.xs, color: colors.textSecondary },
   moodRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  moodText: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary, textTransform: "capitalize" },
+  moodText: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary },
   headlineRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", width: "100%" },
   infoSpacer: { width: 44, height: 44 },
   infoButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
@@ -213,17 +212,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   calCard: { gap: spacing.md },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   calBig: { fontSize: fontSize.hero, fontWeight: "800", color: colors.onSurface, letterSpacing: -1.5, lineHeight: 52 },
-  calSub: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: "600", marginTop: -4 },
+  calSub: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: "600", marginTop: -2 },
   calSmall: { fontSize: fontSize.sm, color: colors.onSurface, fontWeight: "700" },
-  calGoal: { fontSize: fontSize.xs, color: colors.muted, fontWeight: "600", marginTop: 2 },
-  overNote: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600" },
+  calGoal: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: "600", marginTop: 2 },
   macroRow: { flexDirection: "row", gap: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   macroLabel: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary },
   macroVal: { fontSize: fontSize.sm, fontWeight: "800", color: colors.onSurface },
-  macroTarget: { fontSize: fontSize.xs, fontWeight: "600", color: colors.muted },
+  macroTarget: { fontSize: fontSize.xs, fontWeight: "600", color: colors.textSecondary },
   waterCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },
+  waterIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.water + "1A", alignItems: "center", justifyContent: "center" },
   waterVal: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface, marginBottom: 6 },
-  waterBtn: { height: 44, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.water + "18", alignItems: "center", justifyContent: "center" },
+  waterGoal: { fontSize: fontSize.sm, fontWeight: "600", color: colors.textSecondary },
+  waterBtn: { height: 44, paddingHorizontal: spacing.lg, borderRadius: radius.pill, backgroundColor: colors.water + "1A", alignItems: "center", justifyContent: "center" },
   waterBtnText: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.sm },
   infoText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22 },
   freezeRow: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start", marginTop: spacing.md, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface },

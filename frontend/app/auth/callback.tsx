@@ -1,10 +1,11 @@
 // Email links open nomnom://auth/callback. Sign-up confirmations sign the user in (the account context loads
 // their profile from onAuthStateChange); password-reset links (?next=reset) go on to choose a new password.
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text } from "react-native";
+import { ActivityIndicator, Text } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
 import { useThemeStyles } from "@/src/theme";
+import { Button } from "@/src/ui";
 import { supabase } from "@/src/supabase";
 
 export default function AuthCallback() {
@@ -32,8 +33,8 @@ export default function AuthCallback() {
       .then(() => { if (active) router.replace(reset ? "/reset-password" : "/"); })
       .catch(() => {
         if (active) setError(reset
-          ? "This reset link has expired or was opened on a different phone. Request a new link on this phone."
-          : "This confirmation link has expired or was opened on a different phone. Log in, or sign up again on this phone to get a new link.");
+          ? "It may have expired, or it was opened on a different phone. Request a new code instead."
+          : "It may have expired, or it was opened on a different phone. Log in to get a new code.");
       });
     return () => { active = false; };
   }, [params.code, params.token_hash]);
@@ -44,9 +45,8 @@ export default function AuthCallback() {
       {error ? (
         <>
           <Text style={styles.subtitle} accessibilityRole="alert">{error}</Text>
-          <Pressable style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={() => router.replace(reset ? "/(auth)/forgot-password" : "/(auth)/login")}>
-            <Text style={styles.ctaText}>{reset ? "Request another link" : "Go to log in"}</Text>
-          </Pressable>
+          <Button title={reset ? "Get a new code" : "Go to log in"} size="lg" style={styles.cta}
+            onPress={() => router.replace(reset ? "/(auth)/forgot-password" : "/(auth)/login")} />
         </>
       ) : <ActivityIndicator color={colors.brandPrimary} size="large" />}
     </AuthScreen>

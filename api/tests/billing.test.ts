@@ -31,8 +31,8 @@ test("purchase -> premium, expiration -> free, duplicates ignored", async () => 
   assert.equal((await plan()).plan, "premium");
   r = await fetchHook({ id: "e1", type: "INITIAL_PURCHASE", app_user_id: U });
   assert.deepEqual(r.data, { ok: true, duplicate: true });
-  r = await fetchHook({ id: "e2", type: "CANCELLATION", app_user_id: U });
-  assert.equal((await plan()).plan, "premium");
+  r = await fetchHook({ id: "e2", type: "CANCELLATION", app_user_id: U, expiration_at_ms: Date.now() + 86_400_000 });
+  assert.equal((await plan()).plan, "premium"); // cancelled, but paid up until it expires
   r = await fetchHook({ id: "e3", type: "EXPIRATION", app_user_id: U, entitlement_ids: ["pro"] });
   assert.deepEqual(r.data, { ok: true, premium: false });
   assert.deepEqual(await plan(), { plan: "free", last_billing_event: "EXPIRATION" });
@@ -49,4 +49,15 @@ test("anonymous ids and other entitlements are skipped; live lookup wins", async
   r = await fetchHook({ id: "e6", type: "RENEWAL", app_user_id: "$RCAnonymousID:abc", aliases: [U] });
   assert.deepEqual(r.data, { ok: true, premium: false });
   setPremiumLookupForTests(async () => null);
+});
+
+test("a refund ends Premium now; a transfer with no live answer changes nothing", async () => {
+  setPremiumLookupForTests(async () => null);
+  await fetchHook({ id: "r1", type: "INITIAL_PURCHASE", app_user_id: U, entitlement_ids: ["pro"] });
+  assert.equal((await plan()).plan, "premium");
+  let r = await fetchHook({ id: "r2", type: "CANCELLATION", app_user_id: U, cancel_reason: "CUSTOMER_SUPPORT", expiration_at_ms: Date.now() - 1000 });
+  assert.deepEqual(r.data, { ok: true, premium: false });
+  assert.equal((await plan()).plan, "free");
+  r = await fetchHook({ id: "r3", type: "TRANSFER", transferred_from: ["65a1b2c3d4e5f60718293a4c"], transferred_to: [U] });
+  assert.equal((await plan()).plan, "free");
 });

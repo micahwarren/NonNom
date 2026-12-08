@@ -11,12 +11,12 @@ export const DEFAULT_TIMES: Record<string, string> = { breakfast: "08:00", lunch
 const HYDRATION_HOURS = [10, 13, 16, 19];
 
 const COPY: Record<string, { title: string; body: string }> = {
-  breakfast: { title: "Morning, from Buddy", body: "Buddy is ready when you are. Want to log breakfast?" },
-  lunch: { title: "Lunch time?", body: "A quick log keeps your day on track. Buddy's waiting." },
+  breakfast: { title: "Good morning", body: "Ready when you are. Want to log breakfast?" },
+  lunch: { title: "Lunch time?", body: "A quick log keeps your day on track." },
   dinner: { title: "Dinner check-in", body: "Log dinner and see what you have left for today." },
-  hydration: { title: "Water break", body: "A glass of water now would make Buddy happy." },
+  hydration: { title: "Water break", body: "A glass of water now keeps you on track." },
   streak: { title: "Keep the streak alive", body: "One small log today keeps your streak going." },
-  weekly_report: { title: "Buddy's Weekly Report is ready", body: "See how your week went and what to try next." },
+  weekly_report: { title: "Your weekly report is ready", body: "See how your week went and what to try next." },
 };
 
 export const remindersSupported = Platform.OS !== "web";
@@ -50,7 +50,7 @@ export async function syncReminders(prefs: ReminderPrefs, times: Record<string, 
   const perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) return;
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("reminders", { name: "Buddy reminders", importance: Notifications.AndroidImportance.DEFAULT });
+    await Notifications.setNotificationChannelAsync("reminders", { name: "Reminders", importance: Notifications.AndroidImportance.DEFAULT });
   }
   await Notifications.cancelAllScheduledNotificationsAsync();
   const t = { ...DEFAULT_TIMES, ...times };

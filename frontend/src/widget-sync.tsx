@@ -27,6 +27,13 @@ function bridge() {
   return storage;
 }
 
+// Sign-out / account deletion: the widget must not keep showing the previous person's day.
+export function clearWidget() {
+  const store = bridge();
+  if (!store) return;
+  try { store.set("nomSnapshot", null); store.set("nomImage", null); reload?.(WIDGET_KIND); } catch { /* not in this build */ }
+}
+
 export function WidgetSync({ nom, summary, user }: { nom: NomState; summary: DaySummary; user: PublicUser }) {
   const ref = useRef<View>(null);
   const key = `${nom.facialExpression}|${nom.bodyState}|${nom.accessories.join(",")}|${JSON.stringify(user.buddy.equipped)}|${Math.round(summary.calories_in)}|${Math.round(summary.protein_g)}|${user.nom_name}`;

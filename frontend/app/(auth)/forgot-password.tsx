@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
 import { useThemeStyles } from "@/src/theme";
+import { Button } from "@/src/ui";
 import { AUTH_REDIRECT, authMessage, supabase } from "@/src/supabase";
 
 export default function ForgotPassword() {
@@ -27,18 +28,17 @@ export default function ForgotPassword() {
 
   return (
     <AuthScreen buddy="neutral">
-      <Text style={styles.title}>Forgot password?</Text>
-      <Text style={styles.subtitle}>We'll email you a 6-digit code to choose a new one.</Text>
+      <Text style={styles.title}>Reset your password</Text>
+      <Text style={styles.subtitle}>We'll email you a 6-digit code.</Text>
       <View style={styles.field}>
         <Text style={styles.label}>Email</Text>
         <TextInput testID="forgot-email-input" value={email} onChangeText={setEmail} style={styles.input}
-          autoCapitalize="none" autoComplete="email" keyboardType="email-address" placeholder="you@example.com" placeholderTextColor={colors.muted} />
+          autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" textContentType="emailAddress"
+          placeholder="you@example.com" placeholderTextColor={colors.muted} returnKeyType="send" onSubmitEditing={submit} />
       </View>
       {err && <Text style={styles.err} accessibilityRole="alert">{err}</Text>}
-      <Pressable testID="forgot-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
-        {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Send code</Text>}
-      </Pressable>
-      <Pressable onPress={() => router.replace("/(auth)/login")}><Text style={styles.link}>Back to log in</Text></Pressable>
+      <Button title="Send code" size="lg" onPress={submit} loading={busy} style={styles.cta} testID="forgot-submit-button" />
+      <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.replace("/(auth)/login")}><Text style={styles.link}>Back to log in</Text></Pressable>
     </AuthScreen>
   );
 }

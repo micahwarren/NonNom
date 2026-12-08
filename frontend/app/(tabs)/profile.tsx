@@ -13,14 +13,15 @@ import { fmtWater, fmtWeight, fmtNum } from "@/src/units";
 const GOAL_LABEL: Record<string, string> = { lose: "Lose weight", maintain: "Maintain weight", gain: "Gain weight", improve: "Improve nutrition" };
 const LEGAL = { terms: process.env.EXPO_PUBLIC_TERMS_URL, privacy: process.env.EXPO_PUBLIC_PRIVACY_URL, support: process.env.EXPO_PUBLIC_SUPPORT_EMAIL };
 const NOTIF: { key: string; label: string; sub: string }[] = [
-  { key: "breakfast", label: "Breakfast reminder", sub: "Morning nudge to log" }, { key: "lunch", label: "Lunch reminder", sub: "Midday nudge" },
-  { key: "dinner", label: "Dinner reminder", sub: "Evening nudge" }, { key: "hydration", label: "Hydration", sub: "Gentle water reminders" },
-  { key: "streak", label: "Streak", sub: "Keep your streak alive" }, { key: "weekly_report", label: "Weekly Nom report", sub: "Sunday summary" },
-  { key: "achievements", label: "Achievements", sub: "When you unlock something" },
+  { key: "breakfast", label: "Breakfast", sub: "Morning" }, { key: "lunch", label: "Lunch", sub: "Midday" },
+  { key: "dinner", label: "Dinner", sub: "Evening" }, { key: "hydration", label: "Water", sub: "Every few hours" },
+  { key: "streak", label: "Streak", sub: "Evening, so you don't lose it" }, { key: "weekly_report", label: "Weekly report", sub: "Sunday evening" },
+  { key: "achievements", label: "Achievements", sub: "When you unlock one" },
 ];
+// "{nom}" is replaced with the user's name for Nom.
 const PRIV: { key: string; label: string }[] = [
-  { key: "show_streak", label: "Show streak to friends" }, { key: "show_achievements", label: "Show achievements" }, { key: "show_cosmetics", label: "Show Nom cosmetics" },
-  { key: "show_hydration_achievements", label: "Show hydration achievements" }, { key: "show_nutrition_achievements", label: "Show nutrition goal achievements" },
+  { key: "show_streak", label: "Streak" }, { key: "show_achievements", label: "Achievements" }, { key: "show_cosmetics", label: "{nom}'s outfits" },
+  { key: "show_hydration_achievements", label: "Water achievements" }, { key: "show_nutrition_achievements", label: "Nutrition achievements" },
 ];
 
 export default function Profile() {
@@ -77,25 +78,26 @@ export default function Profile() {
       <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.md }]} testID="profile-scroll">
         <View style={styles.hero}>
           <BuddyAvatar state="doing_well" equipped={user?.buddy?.equipped} size={72} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{user?.name}</Text>
-            <Text style={styles.handle}>@{user?.username}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.name} numberOfLines={1}>{user?.name}</Text>
+            {!!user?.username && <Text style={styles.handle} numberOfLines={1}>@{user.username}</Text>}
           </View>
-          {isPremium ? <PremiumBadge /> : <Button title="Go Premium" size="sm" onPress={() => router.push("/paywall")} testID="profile-go-premium" />}
+          {isPremium && <PremiumBadge />}
         </View>
 
-        <SectionTitle title="Subscription" />
+        <SectionTitle title="Plan" />
         <Card style={{ padding: 0 }} testID="subscription-card">
           <View style={styles.subscriptionBody}>
             <View style={styles.subscriptionHeader}>
-              <View style={styles.subscriptionIcon}><Icon name="sparkles" color={colors.premium} size={23} /></View>
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={styles.subscriptionIcon}><Icon name="sparkles" color={colors.premium} size={22} /></View>
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.big} testID="subscription-plan">{isPremium ? "NomNom Premium" : "NomNom Free"}</Text>
-                <Text style={styles.sub} testID="subscription-status">{isPremium ? "Your premium benefits are active" : "Your everyday nutrition companion"}</Text>
+                {isPremium
+                  ? <Text style={styles.sub} testID="subscription-status">Active</Text>
+                  : <Text style={styles.sub} testID="subscription-benefits">Premium adds more AI meal tools and every outfit for {nomName}.</Text>}
               </View>
             </View>
-            {!isPremium && <Text style={styles.sub} testID="subscription-benefits">More AI meal tools and the full Buddy wardrobe.</Text>}
-            <Button title={isPremium ? "Manage subscription" : "Explore Premium"} variant="secondary" testID="manage-subscription" onPress={() => {
+            <Button title={isPremium ? "Manage subscription" : "See Premium"} variant={isPremium ? "secondary" : "primary"} testID="manage-subscription" onPress={() => {
               if (isPremium && Platform.OS !== "web") Linking.openURL(manageUrl).catch(() => toast.show("Couldn't open your subscriptions", { icon: "alert-circle" }));
               else router.push("/paywall");
             }} />
@@ -103,14 +105,14 @@ export default function Profile() {
           <Row icon="refresh-outline" title="Restore purchases" testID="profile-restore-purchases" onPress={() => router.push("/paywall")} />
         </Card>
 
-        <SectionTitle title="My Goal" action="Edit Goal" testID="edit-goal" onAction={() => router.push({ pathname: "/onboarding", params: { edit: "1" } })} />
+        <SectionTitle title="Goal" action="Edit" testID="edit-goal" onAction={() => router.push({ pathname: "/onboarding", params: { edit: "1" } })} />
         <Card style={{ gap: 4 }} testID="profile-goal-card">
           <Text style={styles.big}>{GOAL_LABEL[p.goal ?? "maintain"]}</Text>
-          {p.weight_kg && p.goal_weight_kg && p.goal !== "maintain" && <Text style={styles.sub} testID="goal-weights">{fmtWeight(p.start_weight_kg ?? p.weight_kg, units, 0)} → {fmtWeight(p.goal_weight_kg, units, 0)}{p.start_weight_kg && Math.abs(p.weight_kg - p.start_weight_kg) > 0.05 ? ` · now ${fmtWeight(p.weight_kg, units, 0)}` : ""}{p.pace_lb_per_week ? ` · ${p.pace_lb_per_week} lb/week` : ""}</Text>}
-          {!p.goal && <Text style={styles.sub}>Set up your goal to personalize your targets.</Text>}
+          {!!p.weight_kg && !!p.goal_weight_kg && p.goal !== "maintain" && <Text style={styles.sub} testID="goal-weights">{fmtWeight(p.start_weight_kg ?? p.weight_kg, units, 0)} → {fmtWeight(p.goal_weight_kg, units, 0)}{p.start_weight_kg && Math.abs(p.weight_kg - p.start_weight_kg) > 0.05 ? ` · now ${fmtWeight(p.weight_kg, units, 0)}` : ""}{p.pace_lb_per_week ? ` · ${p.pace_lb_per_week} lb/week` : ""}</Text>}
+          {!p.goal && <Text style={styles.sub}>Set a goal to personalize your targets.</Text>}
         </Card>
 
-        <SectionTitle title="Daily Targets" action="Edit Targets" onAction={() => router.push("/edit-targets")} />
+        <SectionTitle title="Daily targets" action="Edit" testID="section-daily-targets-action" onAction={() => router.push("/edit-targets")} />
         <Card style={styles.targets} testID="targets-card">
           <Target label="Calories" v={fmtNum(t?.calories ?? 0)} />
           <Target label="Protein" v={`${t?.protein_g ?? 0}g`} c={colors.protein} />
@@ -121,21 +123,25 @@ export default function Profile() {
 
         <SectionTitle title={nomName} />
         <Card style={{ padding: 0 }}>
-          <Row icon="text-outline" title="Nom Name" subtitle={`Your Nom is called ${nomName}`} onPress={() => { setNomNameDraft(nomName); setSheet("nomname"); }} testID="row-nom-name" />
-          <Row icon="color-palette-outline" title={`Customize ${nomName}`} onPress={() => router.push("/customize")} testID="row-customize" />
+          <Row icon="text-outline" title="Name" subtitle={nomName} onPress={() => { setNomNameDraft(nomName); setSheet("nomname"); }} testID="row-nom-name" />
+          <Row icon="color-palette-outline" title="Customize" subtitle="Shapes, outfits and more" onPress={() => router.push("/customize")} testID="row-customize" />
           <Row icon="trophy-outline" title="Achievements" onPress={() => router.push("/achievements")} />
-          <Row icon="people-outline" title="Friends" subtitle="Feed, high fives and side-by-side Noms" onPress={() => router.push("/friends")} testID="row-friends" />
-          <Row icon="person-add-outline" title="Invite a Friend" onPress={() => router.push("/friends?tab=invite")} testID="row-invite" />
-          <Row icon="bookmark-outline" title="Saved Meals" onPress={() => router.push("/saved")} testID="row-saved" />
           {process.env.EXPO_PUBLIC_DEV_TOOLS === "1" && (
             <Row icon="time-outline" title="Simulate next day" subtitle="Preview only — shifts your data back 24h" testID="row-dev-next-day"
               onPress={async () => { try { const r = await api.devAdvanceDay(); await refresh(); toast.show(`It's now the next day (${r.today}). Log something to level up.`, { icon: "sunny" }); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } }} />
           )}
         </Card>
 
+        <SectionTitle title="Friends & meals" />
+        <Card style={{ padding: 0 }}>
+          <Row icon="people-outline" title="Friends" subtitle="Feed and high fives" onPress={() => router.push("/friends")} testID="row-friends" />
+          <Row icon="person-add-outline" title="Invite friends" onPress={() => router.push("/friends?tab=invite")} testID="row-invite" />
+          <Row icon="bookmark-outline" title="Saved meals" onPress={() => router.push("/saved")} testID="row-saved" />
+        </Card>
+
         <SectionTitle title="Appearance" />
         <Card style={{ padding: 0 }} testID="appearance-card">
-          <Row icon={scheme === "dark" ? "moon" : "moon-outline"} title="Dark mode" subtitle={`${scheme === "dark" ? "On" : "Off"} · Saved on this device`} testID="dark-mode-row" right={<Switch testID="dark-mode-toggle" accessibilityRole="switch" accessibilityState={{ checked: scheme === "dark" }} accessibilityLabel="Dark mode" value={scheme === "dark"} disabled={themeBusy} onValueChange={async value => {
+          <Row icon={scheme === "dark" ? "moon" : "moon-outline"} title="Dark mode" subtitle="This device only" testID="dark-mode-row" right={<Switch testID="dark-mode-toggle" accessibilityRole="switch" accessibilityState={{ checked: scheme === "dark" }} accessibilityLabel="Dark mode" value={scheme === "dark"} disabled={themeBusy} onValueChange={async value => {
             setThemeBusy(true);
             try { await setColorScheme(value ? "dark" : "light"); }
             catch { toast.show("Couldn't save your appearance preference", { icon: "alert-circle" }); }
@@ -148,9 +154,9 @@ export default function Profile() {
           <Row icon="person-outline" title="Personal information" onPress={() => setSheet("personal")} testID="row-personal" />
           <Row icon="notifications-outline" title="Notifications" onPress={() => setSheet("notifications")} testID="row-notifications" />
           <Row icon="shield-checkmark-outline" title="Privacy" onPress={() => setSheet("privacy")} testID="row-privacy" />
-          <Row icon="swap-horizontal-outline" title="Units" subtitle={units === "metric" ? "Metric (kg, cm, L)" : "Imperial (lb, ft, oz)"} onPress={() => setSheet("units")} testID="row-units" />
-          <Row icon="help-circle-outline" title="Support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomnom.app")} />
-          <Row icon="log-out-outline" title="Log Out" onPress={signOut} testID="logout" />
+          <Row icon="swap-horizontal-outline" title="Units" subtitle={units === "metric" ? "Metric" : "Imperial"} onPress={() => setSheet("units")} testID="row-units" />
+          <Row icon="help-circle-outline" title="Contact support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomnom.app")} />
+          <Row icon="log-out-outline" title="Log out" onPress={signOut} testID="logout" />
           <Row icon="trash-outline" title="Delete account" danger onPress={() => setSheet("delete")} testID="row-delete" />
         </Card>
 
@@ -159,7 +165,7 @@ export default function Profile() {
           <Row icon="document-text-outline" title="Terms of Service" subtitle={user?.legal?.terms_version ? `Accepted v${user.legal.terms_version}` : undefined} onPress={() => (LEGAL.terms ? Linking.openURL(LEGAL.terms) : router.push("/legal?doc=terms" as any))} testID="row-terms" />
           <Row icon="lock-closed-outline" title="Privacy Policy" subtitle={user?.legal?.privacy_version ? `Accepted v${user.legal.privacy_version}` : undefined} onPress={() => (LEGAL.privacy ? Linking.openURL(LEGAL.privacy) : router.push("/legal?doc=privacy" as any))} testID="row-privacy-policy" />
         </Card>
-        <Text style={styles.version}>NomNom · {user?.email}</Text>
+        <Text style={styles.version}>Signed in as {user?.email}</Text>
       </ScrollView>
 
       <Sheet visible={sheet === "personal"} onClose={() => setSheet(null)} title="Personal information">
@@ -167,8 +173,8 @@ export default function Profile() {
         <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" hint="Letters, numbers, underscores. Shown to friends instead of your email." testID="personal-username" />
         <Button title="Save" onPress={savePersonal} loading={busy} style={{ marginTop: spacing.sm }} testID="personal-save" />
       </Sheet>
-      <Sheet visible={sheet === "nomname"} onClose={() => setSheet(null)} title="Nom Name" testID="nom-name-sheet">
-        <Text style={styles.sub}>Give your Nom a name. It's saved to your account and shows everywhere Nom appears, including widgets. Letters, numbers, spaces, apostrophes and hyphens; up to 20 characters.</Text>
+      <Sheet visible={sheet === "nomname"} onClose={() => setSheet(null)} title={`Rename ${nomName}`} testID="nom-name-sheet">
+        <Text style={styles.sub}>Shows everywhere, including widgets. Up to 20 letters, numbers, spaces, apostrophes or hyphens.</Text>
         <Field label="Name" value={nomNameDraft} onChangeText={setNomNameDraft} maxLength={20} placeholder="Nom" testID="nom-name-input" />
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <Button title="Reset to Nom" variant="secondary" onPress={() => setNomNameDraft("Nom")} testID="nom-name-reset" />
@@ -176,27 +182,26 @@ export default function Profile() {
         </View>
       </Sheet>
       <Sheet visible={sheet === "notifications"} onClose={() => setSheet(null)} title="Notifications">
-        {!remindersSupported && <Text style={styles.sub}>Reminders are delivered on your phone — they aren't available in the web preview.</Text>}
-        {remindersSupported && <Text style={styles.sub}>Reminders are scheduled on this device at sensible times (breakfast 8:00, lunch 12:30, dinner 18:30, water every few hours, streak 20:30). Never guilt-based.</Text>}
+        <Text style={styles.sub}>{remindersSupported ? `Choose what ${nomName} reminds you about.` : "Reminders only work in the phone app."}</Text>
         {(permState === "blocked" || permState === "denied") && (
           <View style={styles.permBox} testID="notif-perm-box">
-            <Text style={styles.permText}>Notifications are turned off for NomNom. Enable them in Settings to receive Buddy's reminders.</Text>
+            <Text style={styles.permText}>Notifications are off for NomNom. Turn them on in Settings to get reminders.</Text>
             <Button title="Open Settings" size="sm" variant="secondary" onPress={openNotificationSettings} />
           </View>
         )}
-        <Text style={styles.sub}>Choose what {nomName} can remind you about. Delivery requires the store build with push enabled.</Text>
         {NOTIF.map(n => <Row key={n.key} title={n.label} subtitle={n.sub} right={<Switch value={!!user?.notifications?.[n.key]} onValueChange={v => toggle("notifications", n.key, v)} trackColor={{ true: colors.brandPrimary }} />} />)}
       </Sheet>
       <Sheet visible={sheet === "privacy"} onClose={() => setSheet(null)} title="Privacy">
-        <Text style={styles.sub}>Your weight, calories, meal history and feeling check-ins are never shared. These control what friends can see.</Text>
-        {PRIV.map(n => <Row key={n.key} title={n.label} right={<Switch value={!!user?.privacy?.[n.key]} onValueChange={v => toggle("privacy", n.key, v)} trackColor={{ true: colors.brandPrimary }} />} />)}
+        <Text style={styles.sub}>Friends never see your weight, calories, meals or check-ins. Choose what else they can see.</Text>
+        {PRIV.map(n => <Row key={n.key} title={n.label.replace("{nom}", nomName)} right={<Switch value={!!user?.privacy?.[n.key]} onValueChange={v => toggle("privacy", n.key, v)} trackColor={{ true: colors.brandPrimary }} />} />)}
       </Sheet>
       <Sheet visible={sheet === "units"} onClose={() => setSheet(null)} title="Units">
         <Row title="Imperial" subtitle="lb, ft/in, fl oz" onPress={() => { setUnits("imperial"); setSheet(null); }} right={units === "imperial" ? <Icon name="checkmark" color={colors.brandPrimary} /> : undefined} />
         <Row title="Metric" subtitle="kg, cm, L" onPress={() => { setUnits("metric"); setSheet(null); }} right={units === "metric" ? <Icon name="checkmark" color={colors.brandPrimary} /> : undefined} />
       </Sheet>
       <Sheet visible={sheet === "delete"} onClose={() => setSheet(null)} title="Delete account">
-        <Text style={styles.sub}>This permanently deletes your account, profile, food/water/exercise/weight logs, meal photos, feeling check-ins, saved meals, friendships, posts and {nomName}. Invite records are anonymized. Subscription transaction records stay with Apple/Google/RevenueCat and any active store subscription must be cancelled separately in your store account.</Text>
+        <Text style={styles.sub}>This permanently deletes your account and everything in it: profile, food, water, exercise and weight logs, meal photos, check-ins, saved meals, friends, posts and {nomName}. Invite records are anonymized.</Text>
+        <Text style={styles.sub}>Purchase records stay with Apple, Google and RevenueCat. Deleting your account does not cancel a subscription. Cancel it in your App Store or Google Play account.</Text>
         <Field label='Type "DELETE" to confirm' value={deleteText} onChangeText={setDeleteText} autoCapitalize="characters" testID="delete-confirm-input" />
         <Button title="Delete my account" variant="danger" onPress={deleteAccount} loading={busy} disabled={deleteText.trim().toUpperCase() !== "DELETE"} style={{ marginTop: spacing.sm }} testID="delete-confirm" />
       </Sheet>
@@ -211,9 +216,9 @@ function Target({ label, v, c }: { label: string; v: string; c?: string }) {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  subscriptionBody: { padding: spacing.lg, gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  subscriptionBody: { padding: spacing.lg, gap: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.divider },
   subscriptionHeader: { flexDirection: "row", gap: spacing.md, alignItems: "center" },
-  subscriptionIcon: { width: 46, height: 46, borderRadius: 15, backgroundColor: colors.premium + "1A", alignItems: "center", justifyContent: "center" },
+  subscriptionIcon: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.premium + "1A", alignItems: "center", justifyContent: "center" },
   permBox: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm, marginBottom: spacing.sm },
   permText: { fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 20 },
   wrap: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xxxl },
@@ -224,7 +229,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   sub: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   targets: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: spacing.sm },
   tv: { fontSize: fontSize.md, fontWeight: "800" },
-  tl: { fontSize: 10, color: colors.textSecondary, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.3 },
+  tl: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.3 },
   link: { fontSize: fontSize.sm, fontWeight: "700", color: colors.brandPrimary },
-  version: { textAlign: "center", fontSize: fontSize.xs, color: colors.muted, marginTop: spacing.md },
+  version: { textAlign: "center", fontSize: fontSize.xs, color: colors.textSecondary, marginTop: spacing.md },
 });

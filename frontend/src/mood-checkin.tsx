@@ -51,12 +51,12 @@ export function MoodCheckinCard({ onSaved }: { onSaved?: () => void }) {
       <Card style={styles.card} testID="mood-card">
         <View style={styles.headerRow}>
           <Icon name="heart" size={18} color={colors.brandPrimary} />
-          <Text style={styles.title}>Today you feel</Text>
+          <Text style={styles.title}>Feeling today</Text>
           <Pressable onPress={() => setEditing(true)} style={styles.editBtn} accessibilityRole="button" accessibilityLabel="Edit check-in" testID="mood-edit"><Text style={styles.link}>Edit</Text></Pressable>
         </View>
         <View style={styles.chips} testID="mood-saved-states">{checkin.states.map(s => <Chip key={s} label={labelOf(s)} selected icon={(options.find(o => o.id === s)?.icon as IconName) ?? undefined} />)}</View>
-        {checkin.text && <Text style={styles.note} testID="mood-saved-text">“{checkin.text}”</Text>}
-        <Text style={styles.hint}>{nomName} is reflecting how you feel alongside your food today. Resets tomorrow.</Text>
+        {!!checkin.text && <Text style={styles.note} testID="mood-saved-text">“{checkin.text}”</Text>}
+        <Text style={styles.hint}>{nomName} reflects this until tomorrow.</Text>
       </Card>
     );
   }
@@ -65,17 +65,17 @@ export function MoodCheckinCard({ onSaved }: { onSaved?: () => void }) {
     <Card style={styles.card} testID="mood-card">
       <View style={styles.headerRow}>
         <Icon name="heart-outline" size={18} color={colors.brandPrimary} />
-        <Text style={styles.title}>How are you feeling today?</Text>
+        <Text style={styles.title}>How are you feeling?</Text>
         {editing && <Pressable onPress={() => setEditing(false)} style={styles.editBtn} accessibilityRole="button" accessibilityLabel="Cancel editing" testID="mood-cancel"><Text style={styles.link}>Cancel</Text></Pressable>}
       </View>
-      <Text style={styles.hint}>Optional. Pick any that fit — {nomName} will show it. Not medical advice.</Text>
+      <Text style={styles.hint}>Pick any that fit and {nomName} will reflect it. Not medical advice.</Text>
       <View style={styles.chips} testID="mood-options">
         {options.map(o => <Chip key={o.id} label={o.label} icon={o.icon as IconName} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} testID={`mood-opt-${o.id}`} />)}
       </View>
-      <TextInput value={text} onChangeText={setText} placeholder="Or describe it in your own words…" placeholderTextColor={colors.muted} style={styles.input} multiline maxLength={400} testID="mood-text" accessibilityLabel="Describe how you feel" />
+      <TextInput value={text} onChangeText={setText} placeholder="Or put it in your own words" placeholderTextColor={colors.muted} style={styles.input} multiline maxLength={400} testID="mood-text" accessibilityLabel="Describe how you feel" />
       <View style={styles.actions}>
-        {checkin && <Button title="Clear today" variant="secondary" size="sm" onPress={clear} disabled={busy} testID="mood-clear" />}
-        <Button title={checkin ? "Update" : "Save check-in"} size="sm" onPress={save} loading={busy} testID="mood-save" style={{ flex: 1 }} />
+        {checkin && <Button title="Clear" variant="secondary" size="sm" onPress={clear} disabled={busy} testID="mood-clear" />}
+        <Button title={checkin ? "Update" : "Save"} size="sm" onPress={save} loading={busy} testID="mood-save" style={{ flex: 1 }} />
       </View>
     </Card>
   );
@@ -87,9 +87,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { flex: 1, fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
   editBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
   link: { color: colors.brandPrimary, fontWeight: "700", fontSize: fontSize.sm },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   input: { minHeight: 48, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.onSurface, fontSize: fontSize.sm },
   note: { fontSize: fontSize.sm, color: colors.onSurface, fontStyle: "italic" },
-  hint: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
+  hint: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 19 },
   actions: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
 });

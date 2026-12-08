@@ -45,16 +45,15 @@ export default function SearchScreen() {
       <View style={styles.searchBox}>
         <Icon name="search" size={18} color={colors.muted} />
         <TextInput ref={inputRef} value={q} onChangeText={onChange} placeholder="Big Mac, chicken breast, Greek yogurt…" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={() => q.trim().length >= 2 && search(q.trim())} testID="search-input" autoCorrect={false} />
-        {q.length > 0 && <Pressable onPress={() => { setQ(""); setResults(null); }} hitSlop={8}><Icon name="close-circle" size={18} color={colors.muted} /></Pressable>}
+        {q.length > 0 && <Pressable onPress={() => { setQ(""); setResults(null); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search"><Icon name="close-circle" size={18} color={colors.muted} /></Pressable>}
       </View>
 
-      {loading ? <LoadingState message="Searching foods and restaurants…" rows={4} /> : err ? (
-        <ErrorState message={err} onRetry={() => search(q.trim())} secondaryTitle="Enter manually" onSecondary={() => setManual(true)} title="Search unavailable" />
+      {loading ? <LoadingState rows={4} /> : err ? (
+        <ErrorState message={err} onRetry={() => search(q.trim())} secondaryTitle="Enter manually" onSecondary={() => setManual(true)} title="Couldn't search right now" />
       ) : results ? (
         <FlatList
           data={results} keyExtractor={(i, idx) => `${i.provider}-${i.provider_id}-${idx}`} contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={<EmptyState icon="search-outline" title="No matches" message="Try a simpler name, or add it manually." ctaTitle="Enter manually" onCta={() => setManual(true)} compact />}
-          ListHeaderComponent={results.length ? <Text style={styles.hint}>{results.length} results</Text> : null}
+          ListEmptyComponent={<EmptyState icon="search-outline" title="No matches" message="Try a shorter or simpler name." ctaTitle="Enter manually" onCta={() => setManual(true)} compact />}
           renderItem={({ item, index }) => (
             <Pressable testID={`search-result-${index}`} onPress={() => setSelected(item)} style={({ pressed }) => [styles.result, pressed && { backgroundColor: colors.surfaceSecondary }]} accessibilityRole="button">
               <View style={{ flex: 1, gap: 2 }}>
@@ -64,7 +63,9 @@ export default function SearchScreen() {
               </View>
               <View style={{ alignItems: "flex-end", gap: 4 }}>
                 <Text style={styles.kcal}>{item.per_serving.calories} <Text style={styles.kcalU}>kcal</Text></Text>
-                <Text style={styles.provider}>{item.provider === "nom_ai" ? "Nom estimate" : item.provider === "usda" ? "USDA" : "Open Food Facts"}</Text>
+                {item.provider === "nom_ai" ? (
+                  <View style={styles.providerRow}><Icon name="sparkles" size={10} color={colors.protein} /><Text style={[styles.provider, { color: colors.protein }]}>Nom estimate</Text></View>
+                ) : <Text style={styles.provider}>{item.provider === "usda" ? "USDA" : "Open Food Facts"}</Text>}
               </View>
             </Pressable>
           )}
@@ -72,13 +73,13 @@ export default function SearchScreen() {
       ) : (
         <FlatList
           data={recent} keyExtractor={i => i.id} contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={<View style={styles.recentHead}><Text style={styles.sectionTitle}>{recent.length ? "Recent foods" : "Start typing to search"}</Text><Pressable onPress={() => setManual(true)} testID="manual-entry-link"><Text style={styles.link}>Enter manually</Text></Pressable></View>}
-          ListEmptyComponent={<EmptyState icon="time-outline" title="Search any food" message="Groceries, restaurant meals and packaged foods. Foods you log will show up here so you can add them again in one tap." compact />}
+          ListHeaderComponent={<View style={styles.recentHead}><Text style={styles.sectionTitle}>{recent.length ? "Recent foods" : ""}</Text><Pressable onPress={() => setManual(true)} hitSlop={8} style={styles.linkHit} accessibilityRole="button" testID="manual-entry-link"><Text style={styles.link}>Enter manually</Text></Pressable></View>}
+          ListEmptyComponent={<EmptyState icon="search-outline" title="Search any food" message="Groceries, restaurant meals and packaged foods. What you log shows up here to add again in one tap." compact />}
           renderItem={({ item }) => (
             <Pressable testID={`recent-${item.id}`} onPress={() => relog(item)} style={({ pressed }) => [styles.result, pressed && { backgroundColor: colors.surfaceSecondary }]} accessibilityRole="button" accessibilityLabel={`Log ${item.name} again`}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-                <Text style={styles.meta}>{item.serving_label}{item.quantity !== 1 ? ` × ${item.quantity}` : ""}</Text>
+                <Text style={styles.meta} numberOfLines={1}>{item.quantity !== 1 ? `${item.quantity} × ` : ""}{item.serving_label}</Text>
               </View>
               <Text style={styles.kcal}>{item.calories} <Text style={styles.kcalU}>kcal</Text></Text>
               <Icon name="add-circle" size={24} color={colors.brandPrimary} />
@@ -117,16 +118,16 @@ export function ManualSheet({ visible, onClose, meal: initialMeal, initialName =
     } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
   }
   return (
-    <Sheet visible={visible} onClose={onClose} title="Enter nutrition manually">
+    <Sheet visible={visible} onClose={onClose} title="Add food manually">
       <Field label="Food name" value={name} onChangeText={setName} placeholder="e.g. Homemade chili" testID="manual-name" />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <View style={{ flex: 1 }}><Field label="Serving" value={serving} onChangeText={setServing} placeholder="1 bowl" testID="manual-serving" /></View>
         <View style={{ flex: 1 }}><Field label="Calories" value={cal} onChangeText={setCal} keyboardType="number-pad" placeholder="0" testID="manual-cal" /></View>
       </View>
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <View style={{ flex: 1 }}><Field label="Protein g" value={p} onChangeText={setP} keyboardType="decimal-pad" placeholder="0" testID="manual-protein" /></View>
-        <View style={{ flex: 1 }}><Field label="Carbs g" value={c} onChangeText={setC} keyboardType="decimal-pad" placeholder="0" /></View>
-        <View style={{ flex: 1 }}><Field label="Fat g" value={f} onChangeText={setF} keyboardType="decimal-pad" placeholder="0" /></View>
+        <View style={{ flex: 1 }}><Field label="Protein (g)" value={p} onChangeText={setP} keyboardType="decimal-pad" placeholder="0" testID="manual-protein" /></View>
+        <View style={{ flex: 1 }}><Field label="Carbs (g)" value={c} onChangeText={setC} keyboardType="decimal-pad" placeholder="0" /></View>
+        <View style={{ flex: 1 }}><Field label="Fat (g)" value={f} onChangeText={setF} keyboardType="decimal-pad" placeholder="0" /></View>
       </View>
       <Text style={styles.label}>Meal</Text>
       <MealPicker value={meal} onChange={setMeal} />
@@ -139,14 +140,15 @@ export function ManualSheet({ visible, onClose, meal: initialMeal, initialName =
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   searchBox: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginHorizontal: spacing.lg, marginBottom: spacing.sm, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, height: 50 },
   input: { flex: 1, fontSize: fontSize.md, color: colors.onSurface, height: 50 },
-  hint: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600", paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   result: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.divider, minHeight: 64 },
   name: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface },
   meta: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600" },
   kcal: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
   kcalU: { fontSize: fontSize.xs, color: colors.muted, fontWeight: "600" },
-  provider: { fontSize: 10, color: colors.muted, fontWeight: "700" },
-  recentHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  provider: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "700" },
+  providerRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  recentHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
+  linkHit: { minHeight: 44, justifyContent: "center" },
   sectionTitle: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
   link: { fontWeight: "700", color: colors.brandPrimary, fontSize: fontSize.sm },
   label: { fontSize: fontSize.sm, fontWeight: "700", color: colors.onSurface, marginTop: spacing.xs },

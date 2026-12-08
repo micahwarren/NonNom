@@ -28,7 +28,7 @@ export default function ExerciseScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScreenHeader title="Log Exercise" onBack={() => router.back()} close />
+      <ScreenHeader title="Log Exercise" onBack={() => router.back()} close subtitle={date ? new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : undefined} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           {PRESETS.map(p => <Chip key={p} label={p} selected={activity === p} onPress={() => setActivity(p)} testID={`activity-${p}`} />)}
@@ -37,14 +37,14 @@ export default function ExerciseScreen() {
           <Field label="Activity" value={activity} onChangeText={setActivity} testID="exercise-activity" />
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <View style={{ flex: 1 }}><Field label="Duration (min)" value={duration} onChangeText={setDuration} keyboardType="number-pad" testID="exercise-duration" /></View>
-            <View style={{ flex: 1 }}><Field label="Calories burned" value={calories} onChangeText={setCalories} keyboardType="number-pad" placeholder="optional" testID="exercise-calories" /></View>
+            <View style={{ flex: 1 }}><Field label="Calories burned" value={calories} onChangeText={setCalories} keyboardType="number-pad" placeholder="Optional" testID="exercise-calories" /></View>
           </View>
-          <Text style={styles.sub}>Calories burned are added back to your daily budget.</Text>
+          <Text style={styles.sub}>Burned calories go back into your daily budget.</Text>
         </Card>
-        <Button title="Save" onPress={save} loading={busy} size="lg" testID="exercise-save" />
+        <Button title="Save exercise" onPress={save} loading={busy} size="lg" testID="exercise-save" />
       </ScrollView>
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({ sub: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600" } });
+const createStyles = (colors: ThemeColors) => StyleSheet.create({ sub: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 } });

@@ -36,6 +36,14 @@ post("/register-push", async ({ user, body, tz }) => {
   return { status: "registered" };
 }, 201);
 
+// Sign-out: stop pushes for this account on this device.
+post("/unregister-push", async ({ user, body }) => {
+  const u = await user();
+  const token = v.optStr(await body(), "expo_push_token");
+  if (token) await sql()`delete from push_tokens where user_id = ${u.id} and expo_token = ${token}`;
+  return { status: "unregistered" };
+});
+
 // --- scheduled reminders (meal / streak), local-time aware ------------------------------------
 const MEAL_WINDOWS: [string, number, number][] = [["breakfast", 8, 0], ["lunch", 12, 30], ["dinner", 18, 30]];
 const STREAK_WINDOW: [number, number] = [20, 30];

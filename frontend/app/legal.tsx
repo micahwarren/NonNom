@@ -5,6 +5,9 @@ import { useThemeStyles, ThemeColors, fontSize, spacing, radius } from "@/src/th
 import { api, LegalDoc } from "@/src/api";
 import { Card, ErrorState, LoadingState, ScreenHeader } from "@/src/ui";
 
+// Fill-in-the-blank markers such as [CONTACT EMAIL] left in the served document.
+const PLACEHOLDER = /\[[A-Z][A-Z ,]+\]/;
+
 // Renders the Terms of Service / Privacy Policy served by the backend (single source of truth for in-app and web copies).
 export default function Legal() {
   const { colors, styles } = useThemeStyles(createStyles);
@@ -17,11 +20,13 @@ export default function Legal() {
   useEffect(load, [which]);
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScreenHeader title={data?.title ?? (which === "terms" ? "Terms of Service" : "Privacy Policy")} subtitle={data ? `Version ${data.version} · Effective ${data.effective}` : undefined} onBack={() => router.back()} />
+      <ScreenHeader title={data?.title ?? (which === "terms" ? "Terms of Service" : "Privacy Policy")} subtitle={data ? `Version ${data.version} · effective ${data.effective}` : undefined} onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }} testID="legal-scroll">
         {err ? <ErrorState message={err} onRetry={load} /> : !data ? <LoadingState rows={6} /> : (
           <>
-            <Card style={styles.notice}><Text style={styles.noticeText}>Items in [brackets] are business details the app owner still needs to supply. Both documents should be reviewed by a qualified attorney before public launch.</Text></Card>
+            {__DEV__ && PLACEHOLDER.test(JSON.stringify(data)) && (
+              <Card style={styles.notice}><Text style={styles.noticeText}>Dev only: this document still has [PLACEHOLDERS] to fill in before release.</Text></Card>
+            )}
             <Text style={styles.p}>{data.intro}</Text>
             {data.sections.map(sec => (
               <View key={sec.h} style={{ gap: spacing.xs }}>
@@ -37,8 +42,8 @@ export default function Legal() {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  h: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface, marginTop: spacing.sm },
-  p: { fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 22 },
+  h: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, marginTop: spacing.md },
+  p: { fontSize: fontSize.md, color: colors.onSurface, lineHeight: 23 },
   notice: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.md },
-  noticeText: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18, fontStyle: "italic" },
+  noticeText: { fontSize: fontSize.xs, color: colors.onSurfaceTertiary, lineHeight: 18, fontWeight: "600" },
 });

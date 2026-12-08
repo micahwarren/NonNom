@@ -31,7 +31,7 @@ export function PushNudge() {
   const close = async () => { await stamp(); setOpen(false); };
   return (
     <Sheet visible={open} onClose={close} title="Turn on notifications?" testID="push-nudge">
-      <Text style={styles.p}>{user?.nom_name ?? "Nom"} can remind you about meals, your streak and friend activity. Notifications are currently off for NomNom in your device settings.</Text>
+      <Text style={styles.p}>{`They're off for NomNom in your device settings. Turn them on so ${user?.nom_name ?? "Nom"} can remind you about meals, your streak and friends.`}</Text>
       <View style={styles.row}>
         <Button title="Later" variant="secondary" onPress={close} testID="push-nudge-later" />
         <Button title="Open Settings" onPress={async () => { await stamp(); setOpen(false); Linking.openSettings(); }} style={{ flex: 1 }} testID="push-nudge-settings" />

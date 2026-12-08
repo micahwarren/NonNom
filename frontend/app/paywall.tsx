@@ -6,12 +6,14 @@ import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/th
 import { useAuth } from "@/src/auth-context";
 import { rcSimulated, useSubscription } from "@/src/revenuecat";
 import { BuddyAvatar } from "@/src/buddy";
-import { Button, Card, Icon, ScreenHeader, Sheet, Skeleton, useToast } from "@/src/ui";
+import { Button, Card, Icon, IconName, ScreenHeader, Sheet, Skeleton, useToast } from "@/src/ui";
 import { track } from "@/src/analytics";
 
-const BENEFITS = [
-  "Unlimited AI meal scans and Describe Meal", "Full Buddy customization", "Premium outfits, skins and accessories",
-  "Advanced progress insights", "Buddy's full weekly report", "Unlimited AI meal suggestions and saved meals", "Future premium features",
+const benefits = (nom: string): { icon: IconName; text: string }[] => [
+  { icon: "camera-outline", text: "Unlimited photo scans" },
+  { icon: "chatbubble-ellipses-outline", text: "Unlimited meal descriptions" },
+  { icon: "color-palette-outline", text: `Every outfit, skin and accessory for ${nom}` },
+  { icon: "stats-chart-outline", text: "All weekly insights in Progress" },
 ];
 const LEGAL = { terms: process.env.EXPO_PUBLIC_TERMS_URL, privacy: process.env.EXPO_PUBLIC_PRIVACY_URL };
 
@@ -27,6 +29,7 @@ export default function Paywall() {
   const [restoreResult, setRestoreResult] = useState<"none" | "found" | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [purchaseComplete, setPurchaseComplete] = useState(false);
+  const nom = user?.nom_name || "Nom";
 
   useEffect(() => { track("paywall_viewed"); }, []);
 
@@ -73,62 +76,67 @@ export default function Paywall() {
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }}>
         <View style={{ alignItems: "center", gap: spacing.sm }}>
           <BuddyAvatar state="celebrating" equipped={{ ...(user?.buddy?.equipped ?? {}), hat: "hat_crown", background: "bg_confetti" }} size={140} />
-          <Text style={styles.title}>Meet NomNom Premium</Text>
-          <Text style={styles.sub}>Get more from your Buddy and your nutrition goals.</Text>
+          <Text style={styles.title}>NomNom Premium</Text>
         </View>
 
         {isPremium ? (
           <Card style={{ alignItems: "center", gap: spacing.sm }} testID="already-premium">
             <Icon name="checkmark-circle" size={32} color={colors.success} />
-            <Text style={styles.planTitle} testID={purchaseComplete ? "purchase-success" : "premium-active-title"}>{purchaseComplete ? "Premium is active!" : "You’re on Premium"}</Text>
-            <Text style={styles.sub} testID="premium-unlimited-benefits">Unlimited AI scans, meal descriptions, suggestions, and saved meals. Your access is ready.</Text>
-            {purchaseComplete && <Button title="Continue" onPress={() => router.back()} testID="premium-success-continue" />}
-            {Platform.OS !== "web" && <Button title="Manage Subscription" variant="secondary" testID="manage-store-subscription" onPress={() => Linking.openURL(getManageUrl()).catch(() => toast.show("Couldn’t open your store subscriptions", { icon: "alert-circle" }))} />}
+            <Text style={styles.planTitle} testID={purchaseComplete ? "purchase-success" : "premium-active-title"}>{purchaseComplete ? "Premium is active" : "You’re on Premium"}</Text>
+            <Text style={styles.sub} testID="premium-unlimited-benefits">Unlimited scans and meal descriptions, every outfit for {nom}, and all weekly insights.</Text>
+            {purchaseComplete && <Button title="Continue" onPress={() => router.back()} style={styles.wide} testID="premium-success-continue" />}
+            {Platform.OS !== "web" && <Button title="Manage subscription" variant="secondary" style={styles.wide} testID="manage-store-subscription" onPress={() => Linking.openURL(getManageUrl()).catch(() => toast.show("Couldn’t open your store subscriptions", { icon: "alert-circle" }))} />}
           </Card>
         ) : (
           <>
-            <Card style={{ gap: spacing.sm }}>
-              {BENEFITS.map(b => <View key={b} style={styles.benefit}><Icon name="checkmark-circle" size={18} color={colors.success} /><Text style={styles.benefitText}>{b}</Text></View>)}
+            <Card style={{ gap: spacing.md }}>
+              {benefits(nom).map(b => (
+                <View key={b.icon} style={styles.benefit}>
+                  <View style={styles.benefitIcon}><Icon name={b.icon} size={18} color={colors.brandPrimary} /></View>
+                  <Text style={styles.benefitText}>{b.text}</Text>
+                </View>
+              ))}
             </Card>
 
             {isLoading ? <View style={{ gap: spacing.sm }}><Skeleton height={84} radius={radius.lg} /><Skeleton height={84} radius={radius.lg} /></View>
               : !pkgs.length ? (
                 <Card style={{ alignItems: "center", gap: spacing.xs }} testID="offerings-unavailable">
-                  <Icon name="cloud-offline-outline" size={26} color={colors.muted} />
-                  <Text style={styles.sub}>Subscription options are unavailable right now. Please try again later.</Text>
+                  <Icon name="cloud-offline-outline" size={26} color={colors.textSecondary} />
+                  <Text style={styles.sub}>Plans aren’t available right now. Please try again later.</Text>
                   {offeringsError && <Text style={styles.err}>{offeringsError.message}</Text>}
                 </Card>
               ) : (
                 <View style={{ gap: spacing.sm }}>
-                  {annual && <PlanRow pkg={annual} label="Yearly" selected={selected === "annual"} onPress={() => setSelected("annual")} badge={savings && savings > 0 ? `Best value · save ${savings}%` : "Best value"} sub={`${annual.product.priceString}/year`} testID="plan-annual" />}
+                  {annual && <PlanRow pkg={annual} label="Yearly" selected={selected === "annual"} onPress={() => setSelected("annual")} badge={savings && savings > 0 ? `Save ${savings}%` : "Best value"} sub={`${annual.product.priceString}/year`} testID="plan-annual" />}
                   {monthly && <PlanRow pkg={monthly} label="Monthly" selected={selected === "monthly"} onPress={() => setSelected("monthly")} sub={`${monthly.product.priceString}/month`} testID="plan-monthly" />}
                 </View>
               )}
 
-            {purchaseIdentityError && <View style={styles.banner}><Icon name="alert-circle" size={16} color={colors.error} /><Text style={styles.bannerText}>Purchases are temporarily unavailable: account link failed. Sign out and back in to retry.</Text></View>}
-            {rcSimulated && pkgs.length > 0 && <Text style={styles.simulated}>Preview mode: purchases here are simulated through RevenueCat’s Test Store. Real billing happens in the App Store / Play Store build.</Text>}
+            {purchaseIdentityError && <View style={styles.banner}><Icon name="alert-circle" size={16} color={colors.error} /><Text style={styles.bannerText}>We couldn’t link purchases to your account. Sign out and back in, then try again.</Text></View>}
+            {rcSimulated && pkgs.length > 0 && <Text style={styles.simulated}>Preview mode: purchases use RevenueCat’s Test Store and aren’t charged.</Text>}
             {error && <Text style={styles.err} testID="purchase-error">{error}</Text>}
 
             <Button title="Start Premium" size="lg" onPress={() => chosen && setConfirm(chosen)} disabled={!chosen || !identityReady || isPurchasing || syncing} loading={isPurchasing || syncing} testID="start-premium" />
-            <Text style={styles.fine}>Auto-renews until cancelled. Cancel any time in your store account settings. Prices shown in your local currency by the store.</Text>
+            <Text style={styles.fine}>Auto-renews until cancelled. Cancel any time in your {Platform.OS === "android" ? "Google Play" : "App Store"} account settings. Prices are in your local currency.</Text>
           </>
         )}
 
-        <Button title={isRestoring || syncing ? "Connecting to store…" : "Restore Purchases"} variant="ghost" onPress={doRestore} loading={isRestoring || syncing} testID="restore-purchases" />
+        <Button title={isRestoring || syncing ? "Connecting to store…" : "Restore purchases"} variant="ghost" onPress={doRestore} loading={isRestoring || syncing} testID="restore-purchases" />
         {restoreResult === "none" && <Text style={styles.sub} testID="restore-none">No previous purchases found for this account.</Text>}
         {restoreResult === "found" && <Text style={[styles.sub, { color: colors.success }]} testID="restore-found">Premium restored.</Text>}
         <View style={styles.legal}>
-          <Pressable onPress={() => LEGAL.terms ? Linking.openURL(LEGAL.terms) : router.push("/legal?doc=terms" as any)}><Text style={styles.legalText}>Terms</Text></Pressable>
+          <Pressable accessibilityRole="link" hitSlop={8} style={styles.legalLink} onPress={() => LEGAL.terms ? Linking.openURL(LEGAL.terms) : router.push("/legal?doc=terms" as any)}><Text style={styles.legalText}>Terms of Service</Text></Pressable>
           <Text style={styles.legalText}>·</Text>
-          <Pressable onPress={() => LEGAL.privacy ? Linking.openURL(LEGAL.privacy) : router.push("/legal?doc=privacy" as any)}><Text style={styles.legalText}>Privacy Policy</Text></Pressable>
+          <Pressable accessibilityRole="link" hitSlop={8} style={styles.legalLink} onPress={() => LEGAL.privacy ? Linking.openURL(LEGAL.privacy) : router.push("/legal?doc=privacy" as any)}><Text style={styles.legalText}>Privacy Policy</Text></Pressable>
         </View>
       </ScrollView>
 
       <Sheet visible={!!confirm} onClose={() => setConfirm(null)} title="Confirm purchase">
-        <Text style={styles.confirmText}>{confirm?.product.title || "NomNom Premium"} — {confirm?.product.priceString}{confirm?.packageType === "ANNUAL" ? "/year" : "/month"}</Text>
+        <Text style={styles.confirmText}>{confirm?.product.title || "NomNom Premium"}</Text>
+        <Text style={styles.sub}>{confirm?.product.priceString}{confirm?.packageType === "ANNUAL" ? " per year" : " per month"}, renews automatically</Text>
         {rcSimulated && <Text style={styles.simulated}>This is a simulated Test Store purchase.</Text>}
         <Button title="Confirm" onPress={() => confirm && buy(confirm)} style={{ marginTop: spacing.sm }} testID="confirm-purchase" />
-        <Button title="Cancel" variant="ghost" onPress={() => setConfirm(null)} />
+        <Button title="Not now" variant="ghost" onPress={() => setConfirm(null)} />
       </Sheet>
     </View>
   );
@@ -155,8 +163,10 @@ function getManageUrl() {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, textAlign: "center", letterSpacing: -0.5 },
   sub: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
-  benefit: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  benefitText: { fontSize: fontSize.sm, fontWeight: "600", color: colors.onSurface, flex: 1 },
+  benefit: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  benefitIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  benefitText: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface, flex: 1 },
+  wide: { alignSelf: "stretch" },
   plan: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 2, borderColor: colors.border, minHeight: 76 },
   planOn: { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceTertiary },
   planTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface },
@@ -168,8 +178,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   bannerText: { flex: 1, fontSize: fontSize.xs, color: colors.error, fontWeight: "700" },
   simulated: { fontSize: fontSize.xs, color: colors.textSecondary, textAlign: "center", fontStyle: "italic" },
   err: { fontSize: fontSize.sm, color: colors.error, textAlign: "center", fontWeight: "700" },
-  fine: { fontSize: fontSize.xs, color: colors.muted, textAlign: "center", lineHeight: 18 },
-  legal: { flexDirection: "row", justifyContent: "center", gap: spacing.sm },
+  fine: { fontSize: fontSize.xs, color: colors.textSecondary, textAlign: "center", lineHeight: 18 },
+  legal: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: spacing.sm },
+  legalLink: { minHeight: 32, justifyContent: "center" },
   legalText: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "700" },
   confirmText: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
 });

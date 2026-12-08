@@ -2,10 +2,11 @@
 // A code works wherever the email is opened (laptop, webmail), unlike a link, which has to open on this phone.
 // Links still work too: auth/callback handles them, in case an older email template is in use.
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
-import { useThemeStyles } from "@/src/theme";
+import { fontSize, useThemeStyles } from "@/src/theme";
+import { Button } from "@/src/ui";
 import { AUTH_REDIRECT, authMessage, supabase } from "@/src/supabase";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
@@ -66,28 +67,24 @@ export default function CheckEmail() {
     <AuthScreen buddy="celebrating">
       <Text style={styles.title}>Check your email</Text>
       <Text style={styles.subtitle}>
-        {"We sent a 6-digit code to "}
-        <Text style={{ fontWeight: "800" }}>{email || "your inbox"}</Text>
-        {reset ? ". Enter it to choose a new password." : ". Enter it to finish creating your account."}
-        {"\n\nNot there? Check your spam folder."}
+        {"Enter the 6-digit code we sent to "}
+        <Text style={styles.strong}>{email || "your inbox"}</Text>
+        {reset ? " to choose a new password." : " to finish signing up."}
       </Text>
-      <View style={styles.field}>
-        <Text style={styles.label}>Code</Text>
-        <TextInput testID="check-email-code-input" value={code} onChangeText={t => setCode(t.replace(/\D/g, "").slice(0, 10))}
-          style={[styles.input, { fontSize: 24, letterSpacing: 8, textAlign: "center", fontWeight: "800" }]}
-          keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus maxLength={10}
-          placeholder="123456" placeholderTextColor={colors.muted} returnKeyType="done" onSubmitEditing={verify}
-          accessibilityLabel="6-digit code from the email" />
-      </View>
+      <TextInput testID="check-email-code-input" value={code} onChangeText={t => setCode(t.replace(/\D/g, "").slice(0, 10))}
+        style={[styles.input, { fontSize: fontSize.xxl, letterSpacing: 8, textAlign: "center", fontWeight: "800", minHeight: 60 }]}
+        keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus maxLength={10}
+        placeholder="000000" placeholderTextColor={colors.borderStrong} returnKeyType="done" onSubmitEditing={verify}
+        accessibilityLabel="6-digit code from the email" />
       {err && <Text style={styles.err} accessibilityRole="alert">{err}</Text>}
       {note && <Text style={styles.note}>{note}</Text>}
-      <Pressable testID="check-email-verify" accessibilityRole="button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={verify} disabled={busy}>
-        {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>{reset || confirmed ? "Continue" : "Confirm email"}</Text>}
+      <Button title={reset || confirmed ? "Continue" : "Confirm email"} size="lg" onPress={verify} loading={busy} style={styles.cta} testID="check-email-verify" />
+      <Pressable testID="check-email-resend" accessibilityRole="button" onPress={resend} disabled={sending} style={styles.linkRow}>
+        <Text style={[styles.link, styles.linkMuted]}>
+          {sending ? "Sending…" : <>No code? Check spam, or <Text style={styles.link}>send a new one</Text></>}
+        </Text>
       </Pressable>
-      <Pressable testID="check-email-resend" accessibilityRole="button" onPress={resend} disabled={sending}>
-        <Text style={styles.link}>{sending ? "Sending…" : "Send a new code"}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" onPress={() => router.replace("/(auth)/login")}><Text style={styles.link}>Back to log in</Text></Pressable>
+      <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.replace("/(auth)/login")}><Text style={styles.link}>Back to log in</Text></Pressable>
     </AuthScreen>
   );
 }

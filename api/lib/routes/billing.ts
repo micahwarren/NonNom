@@ -11,8 +11,10 @@ import { post } from "../router";
 const entitlement = () => env("REVENUECAT_ENTITLEMENT", "pro");
 const ACTIVE = new Set(["INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION", "PRODUCT_CHANGE", "NON_RENEWING_PURCHASE",
   "TEMPORARY_ENTITLEMENT_GRANT", "SUBSCRIPTION_EXTENDED"]);
-// CANCELLATION / BILLING_ISSUE keep access until EXPIRATION, so they don't change the plan on their own.
 const ENDED = new Set(["EXPIRATION"]);
+// CANCELLATION / BILLING_ISSUE normally keep access until EXPIRATION. A refund is a CANCELLATION whose expiration is
+// already in the past, so access ends now; that's checked below.
+const MAYBE_ENDED = new Set(["CANCELLATION", "BILLING_ISSUE"]);
 
 const firstId = (...ids: unknown[]) => ids.find(isId) as string | undefined;
 
@@ -71,12 +73,23 @@ post("/webhooks/revenuecat", async ({ req, body }) => {
   if (eventId && !inserted.length) return { ok: true, duplicate: true }; // a retry raced this one
 
   if (type === "TRANSFER") {
-    for (const from of ev.transferred_from ?? []) if (isId(from)) await setPlan(from, Boolean(await premiumFromRevenueCat(from)), type);
-    for (const to of ev.transferred_to ?? []) if (isId(to)) { const live = await premiumFromRevenueCat(to); await setPlan(to, live ?? true, type); }
+    for (const from of ev.transferred_from ?? []) if (isId(from)) { const live = await premiumFromRevenueCat(from); if (live !== null) await setPlan(from, live, type); }
+    // Without a live answer from RevenueCat, leave the plans alone rather than guess.
+    for (const to of ev.transferred_to ?? []) if (isId(to)) { const live = await premiumFromRevenueCat(to); if (live !== null) await setPlan(to, live, type); }
     return { ok: true };
   }
   if (!uid) return { ok: true, skipped: "no NomNom user id on event" };
   if (type === "TEST") return { ok: true, test: true };
+  if (MAYBE_ENDED.has(type)) {
+    let live = await premiumFromRevenueCat(uid);
+    if (live === null) {
+      const exp = typeof ev.expiration_at_ms === "number" ? ev.expiration_at_ms : null;
+      if (exp === null || exp > Date.now()) return { ok: true }; // still paid up until EXPIRATION
+      live = false; // refunded or revoked: access ends now
+    }
+    await setPlan(uid, live, type);
+    return { ok: true, premium: live };
+  }
   if (!ACTIVE.has(type) && !ENDED.has(type)) return { ok: true };
   let live = await premiumFromRevenueCat(uid);
   if (live === null) {

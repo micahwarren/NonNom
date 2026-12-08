@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "./theme";
+import { useThemeStyles, ThemeColors, fontSize, radius, spacing, touch } from "./theme";
 import { Button, Chip, Field, Icon, MealPicker, Sheet, useToast } from "./ui";
 import { AiItem, api, DbFood, FoodEntry, FoodItemIn, Meal, fileUrl } from "./api";
 import { useAuthToken } from "./auth-context";
@@ -88,7 +88,7 @@ export function EditFoodSheet({ item, onClose, onChanged }: { item: FoodEntry | 
       <Field label="Food" value={name} onChangeText={setName} testID="edit-name" />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <View style={{ flex: 1 }}><Field label="Servings" value={qty} onChangeText={setQty} keyboardType="decimal-pad" testID="edit-qty" hint={item.serving_label} /></View>
-        <View style={{ flex: 1 }}><Field label="Calories" value={cal} onChangeText={setCal} keyboardType="number-pad" testID="edit-cal" hint={`≈ ${Math.round(item.calories * factor)} at ${q} servings`} /></View>
+        <View style={{ flex: 1 }}><Field label="Calories" value={cal} onChangeText={setCal} keyboardType="number-pad" testID="edit-cal" hint={factor !== 1 ? `≈ ${Math.round(item.calories * factor)} for ${q} serving${q === 1 ? "" : "s"}` : undefined} /></View>
       </View>
       <Text style={s.label}>Meal</Text>
       <MealPicker value={meal} onChange={setMeal} />
@@ -96,7 +96,7 @@ export function EditFoodSheet({ item, onClose, onChanged }: { item: FoodEntry | 
       <Button title="Save changes" onPress={save} loading={busy} testID="edit-save" />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Button title="Log again" icon="copy-outline" variant="secondary" onPress={dup} disabled={busy} style={{ flex: 1 }} testID="edit-duplicate" />
-        <Button title={confirmDelete ? "Confirm delete" : "Delete"} icon="trash-outline" variant={confirmDelete ? "danger" : "ghost"} onPress={del} disabled={busy} style={{ flex: 1 }} testID="edit-delete" />
+        <Button title={confirmDelete ? "Tap to confirm" : "Delete"} icon="trash-outline" variant={confirmDelete ? "danger" : "ghost"} onPress={del} disabled={busy} style={{ flex: 1 }} testID="edit-delete" />
       </View>
     </Sheet>
   );
@@ -139,14 +139,14 @@ export function DbFoodSheet({ food, onClose, onLogged, source, loggedDate }: { f
         <View style={{ flex: 1 }}>
           {food.brand && <Text style={s.brand}>{food.brand}</Text>}
           <Text style={s.prodName} testID="db-food-name">{food.name}</Text>
-          <SourceTag source="database" />
+          <SourceTag source={food.data_source ?? "database"} />
         </View>
       </View>
       <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "flex-end" }}>
         <View style={{ flex: 1 }}><Field label="Quantity" value={qty} onChangeText={setQty} keyboardType="decimal-pad" testID="db-qty" /></View>
         <View style={{ flex: 1.4, gap: 6 }}>
-          <Text style={s.label}>Unit</Text>
-          <View style={{ flexDirection: "row", gap: 6 }}>
+          <Text style={s.fieldLabel}>Unit</Text>
+          <View style={{ flexDirection: "row", gap: 6, height: touch.button, alignItems: "center" }}>
             <Chip label={food.serving_label.length > 14 ? "serving" : food.serving_label} selected={unit === "serving"} onPress={() => setUnit("serving")} />
             <Chip label="100 g" selected={unit === "100g"} onPress={() => setUnit("100g")} />
           </View>
@@ -159,7 +159,7 @@ export function DbFoodSheet({ food, onClose, onLogged, source, loggedDate }: { f
         <Nutri label="Fat" v={`${calc(base.fat_g)}g`} color={colors.fat} />
       </View>
       {(base.fiber_g != null || base.sugar_g != null || base.sodium_mg != null) && (
-        <Text style={s.extra}>Fiber {calc(base.fiber_g)}g · Sugar {calc(base.sugar_g)}g · Sodium {Math.round(calc(base.sodium_mg))}mg</Text>
+        <Text style={s.extra}>{[base.fiber_g != null && `Fiber ${calc(base.fiber_g)}g`, base.sugar_g != null && `Sugar ${calc(base.sugar_g)}g`, base.sodium_mg != null && `Sodium ${Math.round(calc(base.sodium_mg))}mg`].filter(Boolean).join(" · ")}</Text>
       )}
       <Text style={s.label}>Add to</Text>
       <View style={s.mealGrid}>
@@ -218,7 +218,7 @@ export function ConfirmItems({ items: initial, meal: initialMeal, imagePath, sca
 
   return (
     <View style={{ gap: spacing.md }}>
-      <View style={s.estimateBanner}><Icon name="sparkles" size={14} color={colors.protein} /><Text style={s.estimateText}>These are AI estimates. Adjust portions before logging.</Text></View>
+      <View style={s.estimateBanner}><Icon name="sparkles" size={14} color={colors.protein} /><Text style={s.estimateText}>AI estimates. Check portions before logging.</Text></View>
       {items.map((it, idx) => (
         <View key={idx} style={s.aiRow} testID={`ai-item-${idx}`}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -255,15 +255,15 @@ export function ConfirmItems({ items: initial, meal: initialMeal, imagePath, sca
       </View>
       <Text style={s.label}>Meal</Text>
       <MealPicker value={meal} onChange={setMeal} />
-      <Button title={items.length ? `Add ${items.length} item${items.length > 1 ? "s" : ""}` : "Nothing to add"} onPress={save} loading={busy} disabled={!items.length || cancelling} size="lg" testID="ai-confirm-log" />
-      <Button title={cancelling ? "Starting over…" : "Start over"} variant="ghost" onPress={() => startOver()} loading={cancelling} disabled={busy} testID="ai-start-over" />
+      <Button title={items.length ? `Log ${items.length} item${items.length > 1 ? "s" : ""}` : "Nothing to log"} onPress={save} loading={busy} disabled={!items.length || cancelling} size="lg" testID="ai-confirm-log" />
       {!items.length && <Button title="Enter manually instead" variant="secondary" onPress={() => startOver(true)} disabled={busy || cancelling} testID="ai-manual-fallback" />}
+      <Button title="Start over" variant="ghost" onPress={() => startOver()} loading={cancelling} disabled={busy} testID="ai-start-over" />
     </View>
   );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  thumb: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.skeleton, marginRight: spacing.md },
+  thumb: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.skeleton },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, minHeight: 64 },
   rowName: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface },
   rowBrand: { color: colors.textSecondary, fontWeight: "600", fontSize: fontSize.sm },
@@ -271,9 +271,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   rowCal: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
   rowKcal: { fontSize: fontSize.xs, color: colors.muted, fontWeight: "600" },
   macroLine: { fontWeight: "700", color: colors.textSecondary },
-  tag: { alignSelf: "flex-start", borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 1 },
-  tagText: { fontSize: 10, fontWeight: "800" },
+  tag: { alignSelf: "flex-start", borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 2 },
+  tagText: { fontSize: fontSize.xs, fontWeight: "800" },
   label: { fontSize: fontSize.sm, fontWeight: "700", color: colors.onSurface, marginTop: spacing.xs },
+  fieldLabel: { fontSize: fontSize.sm, fontWeight: "700", color: colors.onSurface },
   prodImg: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary },
   brand: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary, textTransform: "uppercase", letterSpacing: 0.4 },
   prodName: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, marginBottom: 4 },

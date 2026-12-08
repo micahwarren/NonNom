@@ -12,7 +12,7 @@ import { dayName } from "@/src/units";
 
 type Tab = "feed" | "friends" | "buddies" | "invite";
 const KIND_ICON: Record<string, IconName> = { daily_goal: "checkmark-done-circle", protein_goal: "barbell", hydration_goal: "water", streak: "flame", achievement: "trophy", cosmetic: "color-palette" };
-const REACT: { type: ReactionType; label: string; icon: IconName }[] = [{ type: "high_five", label: "High five", icon: "hand-left" }, { type: "nice", label: "Nice!", icon: "thumbs-up" }, { type: "fire", label: "🔥", icon: "flame" }];
+const REACT: { type: ReactionType; label: string; icon: IconName }[] = [{ type: "high_five", label: "High five", icon: "hand-left" }, { type: "nice", label: "Nice", icon: "thumbs-up" }, { type: "fire", label: "Fire", icon: "flame" }];
 
 export default function Friends() {
   const { colors, styles } = useThemeStyles(createStyles);
@@ -23,7 +23,7 @@ export default function Friends() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Friends" onBack={() => router.back()} />
       <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
-        <Segmented options={[{ value: "feed", label: "Feed" }, { value: "friends", label: "Friends" }, { value: "buddies", label: "Buddies" }, { value: "invite", label: "Invite" }]} value={tab} onChange={v => setTab(v as Tab)} />
+        <Segmented options={[{ value: "feed", label: "Feed" }, { value: "friends", label: "Friends" }, { value: "buddies", label: "Noms" }, { value: "invite", label: "Invite" }]} value={tab} onChange={v => setTab(v as Tab)} />
       </View>
       {tab === "feed" && <Feed onInvite={() => setTab("invite")} />}
       {tab === "friends" && <FriendsList />}
@@ -64,7 +64,7 @@ function Feed({ onInvite }: { onInvite: () => void }) {
 
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (items === null) return <View style={{ padding: spacing.lg, gap: spacing.md }}>{[0, 1, 2].map(i => <Skeleton key={i} height={110} />)}</View>;
-  if (items.length === 0) return <EmptyState icon="people-outline" title="Your Buddy could use some company" message={friendsCount ? "When friends hit goals or unlock things, it shows up here." : "Add friends to see their Buddies' wins and send high fives."} ctaTitle="Invite a Friend" onCta={onInvite} />;
+  if (items.length === 0) return <EmptyState icon="people-outline" title="No updates yet" message={friendsCount ? "When friends hit goals or unlock items, you'll see it here." : "Add friends to see their wins and send high fives."} ctaTitle="Invite a friend" onCta={onInvite} />;
   return (
     <FlatList data={items} keyExtractor={p => p.id} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brandPrimary} />}
@@ -96,7 +96,7 @@ function Feed({ onInvite }: { onInvite: () => void }) {
               })}
             </View>
           )}
-          {p.is_mine && <Text style={styles.meta}>{Object.values(p.reactions).reduce((a, b) => a + b, 0)} reactions</Text>}
+          {p.is_mine && (() => { const n = Object.values(p.reactions).reduce((a, b) => a + b, 0); return <Text style={styles.meta}>{n ? `${n} reaction${n === 1 ? "" : "s"}` : "No reactions yet"}</Text>; })()}
         </Card>
       )} />
   );
@@ -128,8 +128,8 @@ function FriendsList() {
     <View style={styles.friendRow} testID={`friend-row-${index}`}>
       <BuddyAvatar equipped={u.buddy.equipped} size={44} animate={false} />
       <View style={{ flex: 1 }}>
-        <Text style={styles.name}>{u.name}</Text>
-        <Text style={styles.handle}>@{u.username}{u.streak_days != null ? ` · 🔥 ${u.streak_days}` : ""}</Text>
+        <Text style={styles.name} numberOfLines={1}>{u.name}</Text>
+        <Text style={styles.handle} numberOfLines={1}>@{u.username}{u.streak_days != null ? ` · 🔥 ${u.streak_days}` : ""}</Text>
       </View>
       {right}
     </View>
@@ -168,7 +168,7 @@ function FriendsList() {
         {data && (
           <Card style={{ gap: spacing.sm }}>
             <Text style={styles.section}>Your friends · {data.friends.length}</Text>
-            {data.friends.length === 0 && <Text style={styles.meta}>No friends yet. Search a username above or share your invite link.</Text>}
+            {data.friends.length === 0 && <Text style={styles.meta}>No friends yet. Search for a username or share your invite code.</Text>}
             {data.friends.map((u, i) => <Row key={u.id} u={u} index={i} right={<FriendMenu u={u} onRemove={() => act(() => api.removeFriend(u.request_id!), "Friend removed")} onBlock={() => act(() => api.blockUser(u.id), "User blocked")} />} />)}
             {data.outgoing.length > 0 && <Text style={[styles.section, { marginTop: spacing.sm }]}>Pending</Text>}
             {data.outgoing.map((u, i) => <Row key={u.id} u={u} index={i} right={<Button title="Cancel" size="sm" variant="ghost" onPress={() => act(() => api.removeFriend(u.request_id!), "Request cancelled")} />} />)}
@@ -183,11 +183,12 @@ function FriendMenu({ u, onRemove, onBlock }: { u: SocialUser; onRemove: () => v
   const { colors, styles } = useThemeStyles(createStyles);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"remove" | "block" | null>(null);
-  if (!open) return <Pressable onPress={() => setOpen(true)} style={styles.menuBtn} accessibilityLabel={`Options for ${u.name}`} testID="friend-menu"><Icon name="ellipsis-horizontal" size={18} color={colors.textSecondary} /></Pressable>;
+  if (!open) return <Pressable onPress={() => setOpen(true)} style={styles.menuBtn} accessibilityRole="button" accessibilityLabel={`Options for ${u.name}`} testID="friend-menu"><Icon name="ellipsis-horizontal" size={18} color={colors.textSecondary} /></Pressable>;
   return (
-    <View style={{ flexDirection: "row", gap: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <Button title={confirm === "remove" ? "Confirm" : "Remove"} size="sm" variant={confirm === "remove" ? "danger" : "ghost"} onPress={() => (confirm === "remove" ? onRemove() : setConfirm("remove"))} testID="friend-remove" />
       <Button title={confirm === "block" ? "Confirm" : "Block"} size="sm" variant={confirm === "block" ? "danger" : "ghost"} onPress={() => (confirm === "block" ? onBlock() : setConfirm("block"))} testID="friend-block" />
+      <Pressable onPress={() => { setOpen(false); setConfirm(null); }} style={styles.menuBtn} accessibilityRole="button" accessibilityLabel="Close options"><Icon name="close" size={18} color={colors.textSecondary} /></Pressable>
     </View>
   );
 }
@@ -204,9 +205,9 @@ function Buddies({ onInvite }: { onInvite: () => void }) {
   const cards = [{ ...data.me, name: "You" }, ...data.friends];
   return (
     <FlatList data={cards} numColumns={2} keyExtractor={u => u.id} columnWrapperStyle={{ gap: spacing.md }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }}
-      ListHeaderComponent={<Text style={styles.meta}>Streaks and badges only — never weight or calories.</Text>}
+      ListHeaderComponent={<Text style={[styles.meta, { textAlign: "center" }]}>Friends see streaks and badges, never weight or calories.</Text>}
       ListEmptyComponent={null}
-      ListFooterComponent={data.friends.length === 0 ? <EmptyState compact icon="people-outline" title="Just you so far" message="Invite a friend and your Buddies will stand side by side." ctaTitle="Invite a Friend" onCta={onInvite} /> : null}
+      ListFooterComponent={data.friends.length === 0 ? <EmptyState compact icon="people-outline" title="Just you so far" message="Invite a friend to see your Noms side by side." ctaTitle="Invite a friend" onCta={onInvite} /> : null}
       renderItem={({ item: u, index }) => (
         <Card style={styles.buddyCard} testID={`buddy-card-${index}`}>
           <BuddyAvatar equipped={u.buddy.equipped} size={96} animate={index === 0} state={index === 0 ? "doing_well" : "neutral"} />
@@ -229,7 +230,7 @@ function Invite() {
   const [inv, setInv] = useState<{ code: string; url: string | null; friends_joined: number } | null>(null);
   const [code, setCode] = useState("");
   useEffect(() => { api.invite().then(setInv).catch(() => {}); }, []);
-  const message = inv ? `Join me on NomNom — my Buddy could use some company! Use invite code ${inv.code}${inv.url ? ` or open ${inv.url}` : ""}` : "";
+  const message = inv ? `Join me on NomNom! Use my invite code ${inv.code}${inv.url ? ` or open ${inv.url}` : ""}` : "";
 
   async function share() {
     if (!inv) return;
@@ -240,7 +241,7 @@ function Invite() {
     } catch {}
   }
   async function redeem() {
-    try { await api.redeemInvite(code.trim()); toast.show("Connected! You're now friends.", { icon: "checkmark-circle" }); setCode(""); }
+    try { await api.redeemInvite(code.trim()); toast.show("You're now friends", { icon: "checkmark-circle" }); setCode(""); }
     catch (e: any) { toast.show(e.message ?? "Invalid code", { icon: "alert-circle" }); }
   }
 
@@ -248,16 +249,16 @@ function Invite() {
     <View style={{ padding: spacing.lg, gap: spacing.md }}>
       <Card style={{ alignItems: "center", gap: spacing.sm }}>
         <BuddyAvatar equipped={user?.buddy?.equipped} size={96} state="celebrating" level={user?.level} />
-        <Text style={styles.inviteTitle}>Invite a Friend</Text>
-        <Text style={[styles.meta, { textAlign: "center" }]}>Friends who join with your code are connected to you automatically. You'll see each other's Buddy wins — never calories or weight.</Text>
+        <Text style={styles.inviteTitle}>Invite a friend</Text>
+        <Text style={styles.inviteSub}>Friends who join with your code are added automatically. You'll see each other's wins, never calories or weight.</Text>
         <View style={styles.codeBox} testID="invite-code"><Text style={styles.code}>{inv?.code ?? "······"}</Text></View>
         <Button title={Platform.OS === "web" ? "Copy invite" : "Share invite"} icon="share-social" onPress={share} disabled={!inv} style={{ alignSelf: "stretch" }} testID="share-invite" />
         {!!inv?.friends_joined && <Text style={styles.meta}>{inv.friends_joined} friend{inv.friends_joined === 1 ? "" : "s"} joined with your code</Text>}
       </Card>
       <Card style={{ gap: spacing.sm }}>
         <Text style={styles.section}>Have a code?</Text>
-        <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <TextInput value={code} onChangeText={setCode} placeholder="Enter invite code" placeholderTextColor={colors.muted} autoCapitalize="characters" style={[styles.searchInput, styles.codeInput]} testID="redeem-input" />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <TextInput value={code} onChangeText={setCode} placeholder="Invite code" autoCorrect={false} placeholderTextColor={colors.muted} autoCapitalize="characters" style={[styles.searchInput, styles.codeInput]} testID="redeem-input" />
           <Button title="Connect" size="md" onPress={redeem} disabled={code.trim().length < 4} testID="redeem-btn" />
         </View>
       </Card>
@@ -283,6 +284,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   pill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.surface, paddingHorizontal: spacing.sm, height: 26, borderRadius: radius.pill },
   pillText: { fontSize: fontSize.xs, fontWeight: "800", color: colors.onSurface },
   inviteTitle: { fontSize: fontSize.xl, fontWeight: "800", color: colors.onSurface },
-  codeBox: { backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: spacing.xl, paddingVertical: spacing.md, borderWidth: 1, borderColor: colors.border },
+  inviteSub: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
+  codeBox: { backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: spacing.xl, paddingVertical: spacing.md, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.borderStrong, marginVertical: spacing.xs },
   code: { fontSize: fontSize.xxl, fontWeight: "800", letterSpacing: 4, color: colors.brandPrimary },
 });

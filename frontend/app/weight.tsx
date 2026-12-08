@@ -32,17 +32,17 @@ export default function WeightScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScreenHeader title="Log Weight" onBack={() => router.back()} close />
+      <ScreenHeader title="Log Weight" onBack={() => router.back()} close subtitle={date ? new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : undefined} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} keyboardShouldPersistTaps="handled">
-        <Segmented options={[{ value: "imperial", label: "lb" }, { value: "metric", label: "kg" }]} value={units} onChange={u => { setUnits(u); if (value) setValue(weightValue(weightToKg(parseFloat(value), units), u).toFixed(1)); }} />
-        <Card style={{ gap: spacing.sm }}>
-          <Field label={`Weight (${units === "metric" ? "kg" : "lb"})`} value={value} onChangeText={setValue} keyboardType="decimal-pad" autoFocus testID="weight-input" style={{ fontSize: fontSize.xxl, fontWeight: "800", height: 64 }} />
-          {current && <Text style={styles.sub}>Last recorded: {fmtWeight(current, units)}{user?.profile?.goal_weight_kg ? ` · Goal ${fmtWeight(user.profile.goal_weight_kg, units)}` : ""}</Text>}
+        <Card style={{ gap: spacing.md }}>
+          <Segmented options={[{ value: "imperial", label: "lb" }, { value: "metric", label: "kg" }]} value={units} onChange={u => { setUnits(u); if (value) setValue(weightValue(weightToKg(parseFloat(value), units), u).toFixed(1)); }} />
+          <Field label={`Weight (${units === "metric" ? "kg" : "lb"})`} value={value} onChangeText={setValue} keyboardType="decimal-pad" autoFocus testID="weight-input" style={{ fontSize: fontSize.xxl, fontWeight: "800", height: 64, textAlign: "center" }} />
+          {current && <Text style={styles.sub}>Last: {fmtWeight(current, units)}{user?.profile?.goal_weight_kg ? ` · Goal: ${fmtWeight(user.profile.goal_weight_kg, units)}` : ""}</Text>}
         </Card>
-        <Button title="Save" onPress={save} loading={busy} size="lg" testID="weight-save" />
+        <Button title="Save weight" onPress={save} loading={busy} size="lg" testID="weight-save" />
       </ScrollView>
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({ sub: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: "600" } });
+const createStyles = (colors: ThemeColors) => StyleSheet.create({ sub: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: "600", textAlign: "center" } });

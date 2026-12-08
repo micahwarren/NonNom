@@ -1,33 +1,30 @@
-// Shared look for the account screens (forgot password, check email, link callback, reset password).
+// Shared look for the account screens (log in, sign up, forgot password, check email, link callback, reset password).
 import React from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BuddyAvatar } from "./buddy";
-import { radius, spacing, ThemeColors, useThemeStyles } from "./theme";
+import { fontSize, spacing, ThemeColors, useThemeStyles } from "./theme";
 
 export const createAuthStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.xl, gap: spacing.md },
-  petWrap: { alignItems: "center", marginBottom: spacing.md },
-  title: { fontSize: 30, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
-  subtitle: { fontSize: 15, color: colors.muted, textAlign: "center", marginBottom: spacing.lg, lineHeight: 21 },
+  scroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl },
+  wrap: { width: "100%", maxWidth: 440, alignSelf: "center", gap: spacing.md },
+  petWrap: { alignItems: "center", marginBottom: spacing.xs },
+  title: { fontSize: fontSize.xxl + 2, fontWeight: "800", color: colors.onSurface, textAlign: "center", letterSpacing: -0.5 },
+  subtitle: { fontSize: fontSize.md, color: colors.textSecondary, textAlign: "center", lineHeight: 22, marginBottom: spacing.sm },
+  strong: { fontWeight: "800", color: colors.onSurface },
   field: { gap: spacing.xs },
-  label: { fontSize: 13, color: colors.onSurfaceSecondary, fontWeight: "600" },
+  label: { fontSize: fontSize.sm, color: colors.onSurface, fontWeight: "700" },
   input: {
-    backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg,
-    paddingHorizontal: spacing.lg, paddingVertical: spacing.lg,
-    borderWidth: 1.5, borderColor: colors.border, fontSize: 16, color: colors.onSurface,
+    backgroundColor: colors.surfaceSecondary, borderRadius: 14,
+    paddingHorizontal: spacing.lg, minHeight: 52,
+    borderWidth: 1, borderColor: colors.border, fontSize: fontSize.md + 1, color: colors.onSurface,
   },
-  cta: {
-    backgroundColor: colors.brandPrimary, paddingVertical: spacing.lg,
-    borderRadius: radius.pill, alignItems: "center", marginTop: spacing.md,
-    shadowColor: colors.brandPrimary, shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35, shadowRadius: 12, elevation: 4,
-  },
-  pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
-  ctaText: { color: colors.onBrandPrimary, fontSize: 17, fontWeight: "800" },
-  link: { color: colors.brandPrimary, textAlign: "center", fontWeight: "700", marginTop: spacing.md },
-  err: { color: colors.error, textAlign: "center", fontWeight: "600" },
-  note: { color: colors.onSurfaceSecondary, textAlign: "center", fontWeight: "600" },
+  cta: { marginTop: spacing.sm },
+  link: { color: colors.brandPrimary, textAlign: "center", fontWeight: "700", fontSize: fontSize.md },
+  linkRow: { minHeight: 44, justifyContent: "center" },
+  linkMuted: { color: colors.textSecondary, fontWeight: "600" },
+  err: { color: colors.error, textAlign: "center", fontWeight: "600", fontSize: fontSize.sm, lineHeight: 20 },
+  note: { color: colors.textSecondary, textAlign: "center", fontWeight: "600", fontSize: fontSize.sm, lineHeight: 20 },
 });
 
 export function AuthScreen({ buddy = "doing_well", children }: { buddy?: React.ComponentProps<typeof BuddyAvatar>["state"]; children: React.ReactNode }) {
@@ -35,9 +32,11 @@ export function AuthScreen({ buddy = "doing_well", children }: { buddy?: React.C
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.petWrap}><BuddyAvatar state={buddy} size={130} /></View>
-        {children}
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled">
+        <View style={styles.wrap}>
+          <View style={styles.petWrap}><BuddyAvatar state={buddy} size={120} /></View>
+          {children}
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );

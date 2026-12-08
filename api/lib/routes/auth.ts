@@ -8,6 +8,7 @@ import { aiUsageToday } from "../aiUsage";
 import { computeTargets, userTargets } from "../nutrition";
 import { MacroInputError, recommendMacros } from "../macroTargets";
 import { removeObjects } from "../storage";
+import { premiumFromRevenueCat } from "./billing";
 
 type Body = Record<string, unknown>;
 const GOALS = ["lose", "maintain", "gain", "improve"] as const;
@@ -174,15 +175,20 @@ patch("/me/privacy", async ({ user, body }) => {
   return prefs;
 });
 
-// Mirror of the RevenueCat entitlement the app sees (the SDK is the source of truth; the webhook also updates it).
+// The app reports what the RevenueCat SDK sees. The app can't be trusted to grant Premium (anyone could send
+// premium: true), so the server asks RevenueCat itself. Without REVENUECAT_SECRET_API_KEY it can't ask, and Premium is
+// then granted only by the RevenueCat webhook, a few seconds after the purchase.
 post("/me/entitlement", async ({ user, body, tz }) => {
   const u = await user();
   const b = await body();
   if (b.premium === undefined || b.premium === null) invalid("premium", "Field required");
   const premium = v.bool(b, "premium");
-  const source = v.str(b, "source", { default: "revenuecat" });
-  const plan = premium ? "premium" : "free";
-  if (u.plan !== plan) await save(u, { plan, entitlement_source: source, entitlement_synced_at: nowUtc() });
+  v.str(b, "source", { default: "revenuecat" });
+  const live = await premiumFromRevenueCat(u.id);
+  // No live answer: a downgrade is still taken, except over Premium the webhook granted (the webhook ends it).
+  const target = live ?? (premium || u.entitlement_source === "revenuecat_webhook" ? null : false);
+  const plan = target === null ? null : target ? "premium" : "free";
+  if (plan && u.plan !== plan) await save(u, { plan, entitlement_source: live === null ? "app" : "revenuecat_api", entitlement_synced_at: nowUtc() });
   return publicUser(await reloadUser(u.id), tz);
 });
 

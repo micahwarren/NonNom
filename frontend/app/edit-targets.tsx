@@ -55,7 +55,7 @@ export default function EditTargets() {
     try {
       const targets = { calories: Number(cal), water_ml: Number(w), ...(!automatic ? { protein_g: Number(p), carbs_g: Number(c), fat_g: Number(f) } : {}) };
       setUser(await api.updateMe({ targets, auto_macros: automatic }));
-      toast.show(automatic ? "Calories and recommended macros updated" : "Targets updated");
+      toast.show("Targets updated");
       router.back();
     } catch (error: any) { toast.show(error.message, { icon: "alert-circle" }); }
     finally { setBusy(false); }
@@ -80,7 +80,7 @@ export default function EditTargets() {
           <View style={styles.modeRow}>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.label} testID="macro-mode-label">Auto-adjust macros</Text>
-              <Text style={styles.hint} testID="macro-mode-description">{automatic ? "Protein, carbs, and fat adjust with calories" : "Manual targets — edit each macro yourself"}</Text>
+              <Text style={styles.hint} testID="macro-mode-description">{automatic ? "Protein, carbs and fat follow your calories" : "Set each macro yourself"}</Text>
             </View>
             <Switch testID="auto-macros-toggle" accessibilityLabel="Auto-adjust macros" value={automatic} onValueChange={setAutomatic} disabled={busy} trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }} />
           </View>
@@ -89,26 +89,26 @@ export default function EditTargets() {
             <View style={styles.macroField}><Field label="Carbs (g)" value={c} onChangeText={setC} keyboardType="number-pad" editable={!automatic && !busy} testID="target-carbs" /></View>
             <View style={styles.macroField}><Field label="Fat (g)" value={f} onChangeText={setF} keyboardType="number-pad" editable={!automatic && !busy} testID="target-fat" /></View>
           </View>
-          {calculating ? <View style={styles.loadingRow} testID="macros-calculating"><ActivityIndicator color={colors.brandPrimary} size="small" /><Text style={styles.hint}>Recalculating your macros…</Text></View> : <Text style={styles.hint} testID="target-macro-calories">Macros add up to {macroCal} kcal{Math.abs(macroCal - Number(cal)) > 150 ? " — check the difference from your calorie target." : "."}</Text>}
+          {calculating ? <View style={styles.loadingRow} testID="macros-calculating"><ActivityIndicator color={colors.brandPrimary} size="small" /><Text style={styles.hint}>Updating macros…</Text></View> : <Text style={styles.hint} testID="target-macro-calories">Macros add up to {macroCal.toLocaleString()} kcal{Math.abs(macroCal - Number(cal)) > 150 ? `, ${Math.abs(macroCal - Number(cal)).toLocaleString()} kcal ${macroCal > Number(cal) ? "over" : "under"} your calorie target.` : "."}</Text>}
           {!automatic && !validManual && <Text style={styles.error} testID="manual-macro-error">Use whole grams: protein 20–400, carbs 0–1,000, fat 10–300.</Text>}
           {previewError && <View style={{ gap: spacing.sm }}><Text style={styles.error} testID="macro-preview-error">{previewError}</Text><Button title="Retry calculation" variant="secondary" onPress={() => setRetry(value => value + 1)} testID="retry-macro-preview" /></View>}
           <Field label="Water (mL)" value={w} onChangeText={setW} keyboardType="number-pad" editable={!busy} testID="target-water" />
           {!validWater && <Text style={styles.error} testID="target-water-error">Enter 500–6,000 mL.</Text>}
         </Card>
         {automatic && preview && <Card style={{ gap: spacing.sm }} testID="macro-evidence-card">
-          <View style={styles.loadingRow}><Icon name="flask-outline" color={colors.protein} /><Text style={styles.label}>Evidence-informed, not guessed</Text></View>
-          <Text style={styles.hint} testID="macro-reference-weight">Planning weight: {preview.reference_weight_kg} kg. Your goal and activity set a protein baseline of {preview.baseline_protein_g} g at {preview.baseline_calories} kcal.</Text>
-          <Text style={styles.hint} testID="protein-scaling-explanation">Protein starts from {preview.protein_energy_percent}% of your calorie budget, so it changes when calories change. Whole-gram rounding and nutrition safeguards still apply.</Text>
-          <Button title="How this is calculated · sources" variant="ghost" onPress={() => setMethodOpen(true)} testID="macro-method-button" />
+          <View style={styles.loadingRow}><Icon name="flask-outline" color={colors.protein} /><Text style={styles.label}>How we set your macros</Text></View>
+          <Text style={styles.hint} testID="macro-reference-weight">Using a planning weight of {preview.reference_weight_kg} kg, your goal and activity set a protein baseline of {preview.baseline_protein_g} g at {preview.baseline_calories} kcal.</Text>
+          <Text style={styles.hint} testID="protein-scaling-explanation">Protein is about {preview.protein_energy_percent}% of your calories, so it moves when your calorie target does.</Text>
+          <Button title="See the method and sources" variant="ghost" size="sm" onPress={() => setMethodOpen(true)} testID="macro-method-button" />
         </Card>}
         {automatic && preview?.warnings?.map((warning, index) => <Text key={warning} style={styles.warning} testID={`macro-warning-${index}`}>{warning}</Text>)}
-        <Text style={styles.hint}>General adult planning estimates, not medical advice. A clinician can tailor targets for your health, pregnancy, or training needs.</Text>
+        <Text style={styles.disclaimer}>General estimates for adults, not medical advice. A clinician can tailor targets for health conditions, pregnancy or training.</Text>
         <Button title="Save targets" onPress={save} loading={busy} disabled={!canSave} size="lg" testID="targets-save" />
-        <Button title="Recalculate calories from my profile" variant="ghost" onPress={recalc} disabled={busy} testID="targets-recalculate" />
+        <Button title="Recalculate from my profile" variant="ghost" onPress={recalc} disabled={busy} testID="targets-recalculate" />
       </ScrollView>
-      <Sheet visible={methodOpen} onClose={() => setMethodOpen(false)} title="The calculation & evidence" testID="macro-method-sheet" footer={<Button title="Got it" onPress={() => setMethodOpen(false)} testID="macro-method-close" />}>
+      <Sheet visible={methodOpen} onClose={() => setMethodOpen(false)} title="How it's calculated" testID="macro-method-sheet" footer={<Button title="Got it" onPress={() => setMethodOpen(false)} testID="macro-method-close" />}>
         {preview?.rationale?.map((line, index) => <Text key={line} style={styles.methodText} testID={`macro-method-step-${index}`}>{line}</Text>)}
-        <Text style={styles.label}>Research and reference values</Text>
+        <Text style={styles.label}>Sources</Text>
         {preview?.sources?.map(source => <Pressable key={source.id} accessibilityRole="link" style={({ pressed }) => [styles.sourceLink, pressed && { opacity: 0.6 }]} onPress={() => Linking.openURL(source.url).catch(() => toast.show("Couldn’t open this reference", { icon: "alert-circle" }))} testID={`macro-source-${source.id}`}><Text style={styles.sourceText}>{source.title}</Text><Icon name="open-outline" size={17} color={colors.brandPrimary} /></Pressable>)}
       </Sheet>
     </KeyboardAvoidingView>
@@ -123,6 +123,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   hint: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   label: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface },
+  disclaimer: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18, textAlign: "center", paddingHorizontal: spacing.md },
   error: { fontSize: fontSize.sm, color: colors.error, lineHeight: 20 },
   warning: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 21, borderLeftWidth: 3, borderColor: colors.carbs, paddingLeft: spacing.md },
   methodText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22, marginBottom: spacing.md },

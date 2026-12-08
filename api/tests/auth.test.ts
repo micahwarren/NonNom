@@ -1,5 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { setPremiumLookupForTests } from "../lib/routes/billing";
 import { freshDb, account, call, objects, type TestDb } from "./harness";
 import { setSupabaseForTests } from "../lib/core";
 
@@ -72,8 +73,17 @@ test("notifications, privacy, entitlement", async () => {
   assert.equal("bogus" in r.data, false);
   r = await call("PATCH", "/me/privacy", { token: t, body: { show_streak: false } });
   assert.equal(r.data.show_streak, false);
+  // The app can't grant itself Premium: only RevenueCat's answer counts.
+  setPremiumLookupForTests(async () => null);
   r = await call("POST", "/me/entitlement", { token: t, body: { premium: true } });
+  assert.equal(r.data.plan, "free");
+  setPremiumLookupForTests(async () => true);
+  r = await call("POST", "/me/entitlement", { token: t, body: { premium: false } });
   assert.equal(r.data.plan, "premium");
+  setPremiumLookupForTests(async () => false);
+  r = await call("POST", "/me/entitlement", { token: t, body: { premium: true } });
+  assert.equal(r.data.plan, "free");
+  setPremiumLookupForTests(async () => null);
   r = await call("GET", "/me/usage", { token: t });
   assert.equal(r.status, 200);
 });

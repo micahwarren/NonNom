@@ -13,7 +13,7 @@ import { track } from "@/src/analytics";
 type Step = "welcome" | "goal" | "about" | "body" | "activity" | "diet" | "plan";
 const GOALS: { v: Profile["goal"]; label: string; icon: IconName; sub: string }[] = [
   { v: "lose", label: "Lose weight", icon: "trending-down-outline", sub: "A steady, sustainable deficit" },
-  { v: "maintain", label: "Maintain weight", icon: "remove-outline", sub: "Stay where you are, eat well" },
+  { v: "maintain", label: "Maintain weight", icon: "remove-outline", sub: "Stay where you are and eat well" },
   { v: "gain", label: "Gain weight", icon: "trending-up-outline", sub: "Build with a modest surplus" },
   { v: "improve", label: "Improve nutrition", icon: "leaf-outline", sub: "Focus on protein and balance" },
 ];
@@ -21,6 +21,7 @@ const ACTIVITY = [
   { v: "sedentary", label: "Mostly sitting", sub: "Desk work, little exercise" }, { v: "light", label: "Lightly active", sub: "Walks, 1–2 workouts a week" },
   { v: "moderate", label: "Moderately active", sub: "3–5 workouts a week" }, { v: "active", label: "Very active", sub: "Hard training most days" },
 ];
+const paceLabel = (lb: number, units: "imperial" | "metric") => units === "metric" ? `${(lb * 0.4536).toFixed(1)} kg/week` : `${lb} lb/week`;
 const DIETS = ["No preference", "Vegetarian", "Vegan", "Pescatarian", "Keto", "Halal", "Kosher", "Gluten-free"];
 const ALLERGIES = ["Peanuts", "Tree nuts", "Dairy", "Eggs", "Gluten", "Soy", "Shellfish", "Fish"];
 
@@ -100,21 +101,22 @@ export default function Onboarding() {
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: colors.surface, paddingTop: insets.top }} testID="goal-editor">
       {step !== "welcome" && (
         <View style={styles.top}>
-          <Pressable onPress={() => (idx > 1 || edit ? (idx > (edit ? 1 : 0) ? setStep(steps[idx - 1]) : router.back()) : setStep("welcome"))} hitSlop={10} accessibilityLabel="Back" testID="onb-back"><Icon name="chevron-back" size={24} /></Pressable>
+          <Pressable accessibilityRole="button" style={styles.back} onPress={() => (idx > 1 || edit ? (idx > (edit ? 1 : 0) ? setStep(steps[idx - 1]) : router.back()) : setStep("welcome"))} hitSlop={6} accessibilityLabel="Back" testID="onb-back"><Icon name="chevron-back" size={24} /></Pressable>
           <View style={{ flex: 1 }}><ProgressBar value={idx / (steps.length - 1)} height={6} /></View>
         </View>
       )}
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {step === "welcome" && (
-          <View style={{ alignItems: "center", gap: spacing.lg, paddingTop: spacing.xxl }}>
+          <View style={styles.welcome}>
             <BuddyAvatar state="celebrating" size={200} />
-            <Text style={styles.h1}>Welcome to NomNom</Text>
-            <Text style={styles.lead}>Meet the nutrition buddy that helps you figure out what to eat next.</Text>
+            <Text style={[styles.h1, styles.center]}>Meet {user?.nom_name || "Nom"}</Text>
+            <Text style={styles.lead}>Log what you eat with a photo or a few words. {user?.nom_name || "Nom"} keeps count and cheers you on.</Text>
+            <Text style={styles.lead}>First, a few questions to set your daily targets.</Text>
           </View>
         )}
         {step === "goal" && (
           <>
-            <Text style={styles.h1}>What's your primary goal?</Text>
+            <Text style={styles.h1}>What's your goal?</Text>
             {GOALS.map(g => (
               <Pressable key={g.v} testID={`goal-${g.v}`} onPress={() => setGoal(g.v)} style={[styles.option, goal === g.v && styles.optionOn]} accessibilityRole="radio" accessibilityState={{ selected: goal === g.v }}>
                 <View style={styles.optIcon}><Icon name={g.icon} size={22} color={colors.brandPrimary} /></View>
@@ -127,10 +129,10 @@ export default function Onboarding() {
         {step === "about" && (
           <>
             <Text style={styles.h1}>A little about you</Text>
-            <Text style={styles.lead}>Used only to estimate your calorie needs.</Text>
+            <Text style={styles.sub}>Used only to estimate your calorie needs.</Text>
             <Field label="Age" value={age} onChangeText={setAge} keyboardType="number-pad" placeholder="30" testID="onb-age" />
-            <Text style={styles.label}>Sex (for calorie estimate)</Text>
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <Text style={styles.label}>Sex</Text>
+            <View style={styles.chips}>
               {(["female", "male", "unspecified"] as const).map(s => <Chip key={s} label={s === "unspecified" ? "Prefer not to say" : s[0].toUpperCase() + s.slice(1)} selected={sex === s} onPress={() => setSex(s)} testID={`sex-${s}`} />)}
             </View>
           </>
@@ -142,11 +144,11 @@ export default function Onboarding() {
             {units === "metric" ? <Field label="Height (cm)" value={cm} onChangeText={setCm} keyboardType="number-pad" placeholder="170" testID="onb-cm" /> : (
               <View style={{ flexDirection: "row", gap: spacing.sm }}>
                 <View style={{ flex: 1 }}><Field label="Height (ft)" value={ft} onChangeText={setFt} keyboardType="number-pad" placeholder="5" testID="onb-ft" /></View>
-                <View style={{ flex: 1 }}><Field label="(in)" value={inch} onChangeText={setInch} keyboardType="number-pad" placeholder="9" testID="onb-in" /></View>
+                <View style={{ flex: 1 }}><Field label="Height (in)" value={inch} onChangeText={setInch} keyboardType="number-pad" placeholder="9" testID="onb-in" /></View>
               </View>
             )}
             <Field label={`Current weight (${units === "metric" ? "kg" : "lb"})`} value={weight} onChangeText={setWeight} keyboardType="decimal-pad" placeholder={units === "metric" ? "75" : "165"} testID="onb-weight" />
-            {(goal === "lose" || goal === "gain") && <Field label={`Goal weight (${units === "metric" ? "kg" : "lb"})`} value={goalWeight} onChangeText={setGoalWeight} keyboardType="decimal-pad" testID="onb-goal-weight" />}
+            {(goal === "lose" || goal === "gain") && <Field label={`Goal weight (${units === "metric" ? "kg" : "lb"})`} value={goalWeight} onChangeText={setGoalWeight} keyboardType="decimal-pad" placeholder={units === "metric" ? "70" : "155"} testID="onb-goal-weight" />}
           </>
         )}
         {step === "activity" && (
@@ -160,11 +162,11 @@ export default function Onboarding() {
             ))}
             {(goal === "lose" || goal === "gain") && (
               <>
-                <Text style={styles.label}>Desired pace</Text>
-                <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>
-                  {[0.5, 1, 1.5, 2].map(v => <Chip key={v} label={`${v} lb/week`} selected={pace === v} onPress={() => setPace(v)} testID={`pace-${v}`} />)}
+                <Text style={[styles.label, { marginTop: spacing.sm }]}>Pace</Text>
+                <View style={styles.chips}>
+                  {[0.5, 1, 1.5, 2].map(v => <Chip key={v} label={paceLabel(v, units)} selected={pace === v} onPress={() => setPace(v)} testID={`pace-${v}`} />)}
                 </View>
-                <Text style={styles.optSub}>Slower paces are easier to sustain.</Text>
+                <Text style={styles.sub}>Slower is easier to stick with.</Text>
               </>
             )}
           </>
@@ -172,23 +174,23 @@ export default function Onboarding() {
         {step === "diet" && (
           <>
             <Text style={styles.h1}>Any dietary preferences?</Text>
-            <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>{DIETS.map(d => <Chip key={d} label={d} selected={diet === d} onPress={() => setDiet(d)} testID={`diet-${d}`} />)}</View>
-            <Text style={styles.label}>Allergies (optional)</Text>
-            <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>{ALLERGIES.map(a => <Chip key={a} label={a} selected={allergies.includes(a)} onPress={() => setAllergies(x => x.includes(a) ? x.filter(y => y !== a) : [...x, a])} />)}</View>
+            <View style={styles.chips}>{DIETS.map(d => <Chip key={d} label={d} selected={diet === d} onPress={() => setDiet(d)} testID={`diet-${d}`} />)}</View>
+            <Text style={[styles.label, { marginTop: spacing.sm }]}>Allergies <Text style={styles.optional}>(optional)</Text></Text>
+            <View style={styles.chips}>{ALLERGIES.map(a => <Chip key={a} label={a} selected={allergies.includes(a)} onPress={() => setAllergies(x => x.includes(a) ? x.filter(y => y !== a) : [...x, a])} />)}</View>
           </>
         )}
         {step === "plan" && plan && (
           <View style={{ gap: spacing.md }} testID="plan-reveal">
             <View style={{ alignItems: "center" }}><BuddyAvatar state="excellent" size={120} /></View>
-            <Text style={[styles.h1, { textAlign: "center" }]}>Your NomNom Plan</Text>
+            <Text style={[styles.h1, styles.center]}>Your daily plan</Text>
             <View style={styles.planCard}>
-              <Text style={styles.planBig}>{fmtNum(plan.calories)}</Text><Text style={styles.planBigL}>calories / day</Text>
+              <Text style={styles.planBig}>{fmtNum(plan.calories)}</Text><Text style={styles.planBigL}>calories</Text>
               <View style={styles.planRow}>
                 <PlanStat v={`${plan.protein_g}g`} l="protein" c={colors.protein} /><PlanStat v={`${plan.carbs_g}g`} l="carbs" c={colors.carbs} /><PlanStat v={`${plan.fat_g}g`} l="fat" c={colors.fat} /><PlanStat v={fmtWater(plan.water_ml, units)} l="water" c={colors.water} />
               </View>
             </View>
             {(goal === "lose" || goal === "gain") && parseFloat(weight) && parseFloat(goalWeight) ? (
-              <Text style={styles.lead}>Goal: {fmtWeight(profile().weight_kg!, units, 0)} → {fmtWeight(profile().goal_weight_kg!, units, 0)} · about {pace} lb/week</Text>
+              <Text style={styles.lead}>{fmtWeight(profile().weight_kg!, units, 0)} → {fmtWeight(profile().goal_weight_kg!, units, 0)} · about {paceLabel(pace, units)}</Text>
             ) : null}
             <Pressable onPress={() => setShowWhy(v => !v)} style={styles.whyBtn} testID="plan-why" accessibilityRole="button">
               <Icon name="flask-outline" size={16} color={colors.brandPrimary} /><Text style={styles.whyText}>How we calculated this</Text><Icon name={showWhy ? "chevron-up" : "chevron-down"} size={16} color={colors.brandPrimary} />
@@ -199,13 +201,13 @@ export default function Onboarding() {
                 <Text style={styles.whyRef}>Sources: Mifflin-St Jeor (1990); Frankenfield et al., JADA 2005; ISSN Position Stand on protein (Jäger et al., 2017); Morton et al., BJSM 2018; IOM Dietary Reference Intakes (2005); EFSA water adequate intakes (2010).</Text>
               </View>
             )}
-            <Text style={styles.fine}>These targets are estimates based on published formulas. You can adjust them any time in Profile → Daily Targets. NomNom isn't medical advice.</Text>
+            <Text style={styles.fine}>Estimates from published formulas, not medical advice. Change them any time in Profile.</Text>
           </View>
         )}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
         {step === "plan"
-          ? <Button title={edit ? "Save My Plan" : "Start My Plan"} size="lg" onPress={finish} loading={busy} testID="onb-finish" />
+          ? <Button title={edit ? "Save plan" : "Start my plan"} size="lg" onPress={finish} loading={busy} testID="onb-finish" />
           : <Button title="Continue" size="lg" onPress={next} disabled={!canNext} loading={busy} testID="onb-next" />}
       </View>
     </KeyboardAvoidingView>
@@ -222,8 +224,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   whyText: { fontWeight: "800", color: colors.brandPrimary, fontSize: fontSize.sm },
   whyBox: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: spacing.md, gap: 6, borderWidth: 1, borderColor: colors.border },
   whyLine: { fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 20 },
-  whyRef: { fontSize: fontSize.xs, color: colors.muted, lineHeight: 16, marginTop: 4 },
-  top: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  whyRef: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 16, marginTop: 4 },
+  back: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -spacing.sm },
+  welcome: { alignItems: "center", gap: spacing.md, paddingTop: spacing.xxl },
+  center: { textAlign: "center" },
+  chips: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  sub: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20, marginTop: -spacing.xs },
+  optional: { color: colors.textSecondary, fontWeight: "600" },
+  top: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
   body: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   h1: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, letterSpacing: -0.5 },
   lead: { fontSize: fontSize.md, color: colors.textSecondary, lineHeight: 24, textAlign: "center" },
@@ -239,6 +247,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   planRow: { flexDirection: "row", alignSelf: "stretch" },
   planV: { fontSize: fontSize.lg, fontWeight: "800" },
   planL: { fontSize: fontSize.xs, color: colors.onSurfaceInverse, opacity: 0.75, fontWeight: "600" },
-  fine: { fontSize: fontSize.xs, color: colors.muted, textAlign: "center", lineHeight: 18 },
+  fine: { fontSize: fontSize.xs, color: colors.textSecondary, textAlign: "center", lineHeight: 18 },
   footer: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, backgroundColor: colors.surface },
 });

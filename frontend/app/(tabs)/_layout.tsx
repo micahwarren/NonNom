@@ -27,6 +27,9 @@ function AddButton() {
 export default function TabsLayout() {
   const { user } = useAuth();
   const { colors } = useTheme();
+  // Long custom names get cut off under the icon; fall back to a short label.
+  const nomName = user?.nom_name ?? "Nom";
+  const homeLabel = nomName.length > 10 ? "Home" : nomName;
   return (
     <Tabs
       screenOptions={{
@@ -37,7 +40,7 @@ export default function TabsLayout() {
         tabBarStyle: { backgroundColor: colors.surfaceSecondary, borderTopColor: colors.border, borderTopWidth: 1, height: Platform.OS === "web" ? 64 : 84, paddingTop: 6 },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: user?.nom_name ?? "Nom", tabBarIcon: ({ focused }) => <TabIcon name={focused ? "happy" : "happy-outline"} focused={focused} /> }} />
+      <Tabs.Screen name="index" options={{ title: homeLabel, tabBarIcon: ({ focused }) => <TabIcon name={focused ? "happy" : "happy-outline"} focused={focused} /> }} />
       <Tabs.Screen name="log" options={{ title: "Log", tabBarIcon: ({ focused }) => <TabIcon name={focused ? "restaurant" : "restaurant-outline"} focused={focused} /> }} />
       <Tabs.Screen name="add" options={{ title: "", tabBarButton: () => <AddButton /> }} listeners={{ tabPress: e => e.preventDefault() }} />
       <Tabs.Screen name="progress" options={{ title: "Progress", tabBarIcon: ({ focused }) => <TabIcon name={focused ? "stats-chart" : "stats-chart-outline"} focused={focused} /> }} />

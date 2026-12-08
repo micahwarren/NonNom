@@ -53,6 +53,11 @@ test("register-push stores the Expo token and marks the profile", async () => {
   ticket = () => ({ status: "error", details: { error: "DeviceNotRegistered" } });
   await notifyUserId(u.id, "streak", "x", "y");
   assert.equal((await db.sql`select 1 from push_tokens where expo_token = 'ExponentPushToken[aaa]'`).length, 0);
+
+  // Sign-out removes this device's token.
+  r = await call("POST", "/unregister-push", { token: t, body: { expo_push_token: "ExponentPushToken[aaa]" } });
+  assert.deepEqual([r.status, r.data], [200, { status: "unregistered" }]);
+  assert.equal((await db.sql`select 1 from push_tokens where expo_token = 'ExponentPushToken[aaa]'`).length, 0);
 });
 
 test("reminders: meal and streak windows, sent once per day", async () => {

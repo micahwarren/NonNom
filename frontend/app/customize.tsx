@@ -10,7 +10,7 @@ import { Button, ErrorState, Icon, LoadingState, PremiumBadge, ScreenHeader, Seg
 import { track } from "@/src/analytics";
 
 const CATS: { key: keyof Equipped; label: string }[] = [
-  { key: "shape", label: "Noms" },
+  { key: "shape", label: "Shape" },
   { key: "skin", label: "Skin" }, { key: "hat", label: "Hats" }, { key: "glasses", label: "Glasses" },
   { key: "accessory", label: "Accessories" }, { key: "outfit", label: "Outfits" }, { key: "shoes", label: "Shoes" }, { key: "background", label: "Backgrounds" },
 ];
@@ -60,10 +60,10 @@ export default function Customize() {
       <View style={styles.stage}>
         <BuddyAvatar nom={previewNom} equipped={preview} size={150} testID="buddy-preview" />
         <View style={styles.expressionPicker}>
-          <Text style={styles.previewLabel} testID="expression-preview-label">PREVIEW EXPRESSIONS</Text>
+          <Text style={styles.previewLabel} testID="expression-preview-label">Preview mood</Text>
           <Segmented value={expression} onChange={setExpression} options={[{ value: "today", label: "Today" }, { value: "happy", label: "Happy" }, { value: "sad", label: "Low energy" }]} />
         </View>
-        <Text style={styles.saveStatus} testID="customization-save-status">{saving ? "Saving your look…" : "Your look saves automatically"}</Text>
+        <Text style={styles.saveStatus} testID="customization-save-status">{saving ? "Saving…" : "Changes save automatically"}</Text>
       </View>
       <ScrollView horizontal style={styles.categoryScroll} testID="customization-categories" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
         {CATS.map(c => (
@@ -86,7 +86,7 @@ export default function Customize() {
                 {on && <View testID={`cosmetic-${c.id}-selected`} style={styles.selectedMark}><Icon name="checkmark-circle" size={16} color={colors.brandPrimary} /></View>}
                 {!c.available && <View style={styles.lock}><Icon name="lock-closed" size={11} color={colors.onSurfaceInverse} /></View>}
                 {c.unlock_type === "premium" && <View style={styles.badge}><Icon name="sparkles" size={9} color={colors.premium} /></View>}
-                {c.unlock_type === "achievement" && !c.available && <Text style={styles.earn}>Earn it</Text>}
+                {c.unlock_type === "achievement" && !c.available && <Text style={styles.earn}>Reward</Text>}
               </Pressable>
             );
           })}
@@ -96,16 +96,16 @@ export default function Customize() {
       <Sheet visible={!!locked} onClose={() => setLocked(null)}>
         <View style={{ alignItems: "center", gap: spacing.sm }}>
           {locked && <BuddyAvatar state="celebrating" equipped={{ ...preview, [locked.category]: locked.id }} size={140} />}
-          <Text style={styles.lockTitle}>{locked?.unlock_type === "achievement" ? `Unlock ${locked?.name} with an achievement` : `Unlock ${user?.nom_name ?? "Nom"} Style`}</Text>
+          <Text style={styles.lockTitle}>{locked ? `Unlock ${locked.name}` : ""}</Text>
           {locked?.unlock_type === "achievement" ? (
             <>
-              <Text style={styles.lockSub}>This item is a reward. Keep your streak going and check Achievements to see how to earn it.</Text>
+              <Text style={styles.lockSub}>This one is earned with an achievement. See Achievements for how to get it.</Text>
               <Button title="View achievements" onPress={() => { setLocked(null); router.push("/achievements"); }} style={{ alignSelf: "stretch" }} />
             </>
           ) : (
             <>
-              <Text style={styles.lockSub}>Upgrade to NomNom Premium to unlock:</Text>
-              {["All Nom outfits", "Premium accessories", "Exclusive skins", "Seasonal items", "AI coaching features"].map(b => <View key={b} style={styles.benefit}><Icon name="checkmark" size={16} color={colors.success} /><Text style={styles.benefitText}>{b}</Text></View>)}
+              <Text style={styles.lockSub}>Included with NomNom Premium, along with:</Text>
+              {["Every outfit, hat and accessory", "Exclusive skins and backgrounds", "Seasonal items", "AI coaching"].map(b => <View key={b} style={styles.benefit}><Icon name="checkmark" size={16} color={colors.success} /><Text style={styles.benefitText}>{b}</Text></View>)}
               <Button title="Try Premium" onPress={() => { setLocked(null); router.push("/paywall"); }} style={{ alignSelf: "stretch", marginTop: spacing.sm }} testID="locked-try-premium" />
             </>
           )}
@@ -119,7 +119,7 @@ export default function Customize() {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   stage: { alignItems: "center", paddingBottom: spacing.md, gap: spacing.sm },
   expressionPicker: { width: "85%", maxWidth: 360, gap: spacing.sm },
-  previewLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: colors.textSecondary, textAlign: "center" },
+  previewLabel: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary, textAlign: "center" },
   saveStatus: { color: colors.textSecondary, fontSize: fontSize.xs },
   categoryScroll: { flexGrow: 0, flexShrink: 0 },
   selectedMark: { position: "absolute", bottom: 5, right: 5 },
@@ -133,9 +133,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   tileName: { fontSize: fontSize.xs, fontWeight: "700", color: colors.onSurface, textAlign: "center", paddingHorizontal: 4 },
   lock: { position: "absolute", top: 6, right: 6, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.surfaceInverse, alignItems: "center", justifyContent: "center" },
   badge: { position: "absolute", top: 6, left: 6, width: 18, height: 18, borderRadius: 9, backgroundColor: colors.premium + "22", alignItems: "center", justifyContent: "center" },
-  earn: { fontSize: 9, fontWeight: "800", color: colors.textSecondary, textTransform: "uppercase" },
+  earn: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary },
   lockTitle: { fontSize: fontSize.xl, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
   lockSub: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
-  benefit: { flexDirection: "row", alignItems: "center", gap: spacing.sm, alignSelf: "stretch" },
+  benefit: { flexDirection: "row", alignItems: "center", gap: spacing.sm, alignSelf: "stretch", paddingHorizontal: spacing.lg },
   benefitText: { fontSize: fontSize.sm, fontWeight: "600", color: colors.onSurface },
 });

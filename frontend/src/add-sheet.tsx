@@ -17,14 +17,14 @@ const MEAL_LABEL: Record<Meal, string> = { breakfast: "breakfast", lunch: "lunch
 const dayLabel = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 
 const actions = (colors: ThemeColors): { key: string; title: string; sub: string; icon: IconName; route?: string; color: string }[] => [
-  { key: "photo", title: "Take Food Photo", sub: "Buddy estimates the meal", icon: "camera", route: "/scan", color: colors.brandPrimary },
-  { key: "barcode", title: "Scan Barcode", sub: "Packaged foods, no AI needed", icon: "barcode", route: "/barcode", color: colors.onSurface },
-  { key: "search", title: "Search Food", sub: "Groceries, restaurants and brands", icon: "search", route: "/search", color: colors.protein },
-  { key: "describe", title: "Describe Meal", sub: "Type or dictate what you ate", icon: "chatbubble-ellipses", route: "/describe", color: colors.carbs },
-  { key: "water", title: "Add Water", sub: "A cup at a time · 250 mL per cup", icon: "water", color: colors.water },
-  { key: "weight", title: "Log Weight", sub: "Track your trend", icon: "scale", route: "/weight", color: colors.fat },
-  { key: "exercise", title: "Log Exercise", sub: "Activity and calories burned", icon: "walk", route: "/exercise", color: colors.success },
-  { key: "saved", title: "Saved Meals", sub: "Re-log a favorite in one tap", icon: "bookmark", route: "/saved", color: colors.premium },
+  { key: "photo", title: "Snap a Photo", sub: "Nom works out what's on the plate", icon: "camera", route: "/scan", color: colors.brandPrimary },
+  { key: "describe", title: "Describe It", sub: "Type or say what you ate", icon: "chatbubble-ellipses", route: "/describe", color: colors.carbs },
+  { key: "barcode", title: "Scan a Barcode", sub: "Packaged foods", icon: "barcode", route: "/barcode", color: colors.onSurface },
+  { key: "search", title: "Search", sub: "Groceries, restaurants and brands", icon: "search", route: "/search", color: colors.protein },
+  { key: "water", title: "Water", sub: "250 mL per cup", icon: "water", color: colors.water },
+  { key: "weight", title: "Weight", sub: "Keep your trend up to date", icon: "scale", route: "/weight", color: colors.fat },
+  { key: "exercise", title: "Exercise", sub: "Activity and calories burned", icon: "walk", route: "/exercise", color: colors.success },
+  { key: "saved", title: "Saved Meals", sub: "Your favorites, one tap away", icon: "bookmark", route: "/saved", color: colors.premium },
 ];
 
 export function AddSheetProvider({ children }: { children: React.ReactNode }) {

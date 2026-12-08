@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
+import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { BuddyAvatar } from "@/src/buddy";
-import { Button, useToast } from "@/src/ui";
+import { Button, Row, useToast } from "@/src/ui";
 
 // Shown once when the Terms or Privacy Policy version changed since the user last accepted (or for accounts created before
 // consent tracking existed). Users can read both documents before agreeing.
@@ -27,23 +27,27 @@ export default function LegalUpdate() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} testID="legal-update-screen">
         <BuddyAvatar state="doing_well" equipped={user?.buddy?.equipped} size={120} />
-        <Text style={styles.title}>{first ? "A quick agreement" : "We've updated our policies"}</Text>
-        <Text style={styles.p}>{first ? "Before you continue, please review and accept the Terms of Service and Privacy Policy. They explain how NomNom works, that it isn't medical advice, and exactly what data the app stores." : "Our Terms of Service and/or Privacy Policy changed. Please review the current versions and accept to keep using NomNom."}</Text>
-        <Pressable onPress={() => router.push("/legal?doc=terms" as any)} style={styles.linkRow} accessibilityRole="link" testID="legal-update-terms"><Text style={styles.link}>Read the Terms of Service</Text></Pressable>
-        <Pressable onPress={() => router.push("/legal?doc=privacy" as any)} style={styles.linkRow} accessibilityRole="link" testID="legal-update-privacy"><Text style={styles.link}>Read the Privacy Policy</Text></Pressable>
-        <Text style={styles.small}>Terms v{user?.legal?.current_terms_version} · Privacy v{user?.legal?.current_privacy_version}</Text>
-        <Button title="I agree" onPress={accept} loading={busy} testID="legal-update-accept" style={{ marginTop: spacing.md }} />
-        <Button title="Log out" variant="secondary" onPress={signOut} testID="legal-update-logout" />
+        <Text style={styles.title}>{first ? "Before you start" : "We've updated our policies"}</Text>
+        <Text style={styles.p}>{first
+          ? "Please review and accept our Terms of Service and Privacy Policy. They explain how NomNom works, that it isn't medical advice, and what data we store."
+          : "Please review the latest versions and accept them to keep using NomNom."}</Text>
+        <View style={styles.links}>
+          <Row icon="document-text-outline" title="Terms of Service" subtitle={user?.legal?.current_terms_version ? `Version ${user.legal.current_terms_version}` : undefined} onPress={() => router.push("/legal?doc=terms" as any)} testID="legal-update-terms" />
+          <View style={styles.divider} />
+          <Row icon="shield-checkmark-outline" title="Privacy Policy" subtitle={user?.legal?.current_privacy_version ? `Version ${user.legal.current_privacy_version}` : undefined} onPress={() => router.push("/legal?doc=privacy" as any)} testID="legal-update-privacy" />
+        </View>
+        <Button title="I agree" size="lg" onPress={accept} loading={busy} testID="legal-update-accept" style={styles.wide} />
+        <Button title="Log out" variant="ghost" onPress={signOut} testID="legal-update-logout" style={styles.wide} />
       </ScrollView>
     </View>
   );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.xl, gap: spacing.md, alignItems: "center" },
+  wrap: { flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl, gap: spacing.md, alignItems: "center", width: "100%", maxWidth: 480, alignSelf: "center" },
   title: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
-  p: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22, textAlign: "center" },
-  linkRow: { minHeight: 44, justifyContent: "center" },
-  link: { color: colors.brandPrimary, fontWeight: "700", fontSize: fontSize.sm },
-  small: { fontSize: fontSize.xs, color: colors.muted },
+  p: { fontSize: fontSize.md, color: colors.textSecondary, lineHeight: 22, textAlign: "center" },
+  links: { alignSelf: "stretch", backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, overflow: "hidden", marginVertical: spacing.sm },
+  divider: { height: 1, backgroundColor: colors.divider, marginLeft: spacing.lg },
+  wide: { alignSelf: "stretch" },
 });
