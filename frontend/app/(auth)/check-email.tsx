@@ -10,6 +10,7 @@ import { Button } from "@/src/ui";
 import { AUTH_REDIRECT, authMessage, supabase } from "@/src/supabase";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
+import { track } from "@/src/analytics";
 
 export default function CheckEmail() {
   const { colors, styles } = useThemeStyles(createAuthStyles);
@@ -42,6 +43,7 @@ export default function CheckEmail() {
       // Recovery: a short-lived session now exists, so choose the new password.
       if (reset) { router.replace("/reset-password"); return; }
       setConfirmed(true);
+      track("signup_completed");
       await loadAccount();
     } catch (e: any) {
       const expired = e?.code === "otp_expired" || /expired|invalid/i.test(e?.message ?? "");

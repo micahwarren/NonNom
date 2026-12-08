@@ -290,39 +290,70 @@ export function Sheet({ visible, onClose, title, children, footer, scroll = true
           <Body testID={`${testID}-body`} style={[s.sheetBody, { maxHeight: bodyHeight }]} contentContainerStyle={scroll ? { gap: spacing.sm, paddingBottom: spacing.sm } : undefined} keyboardShouldPersistTaps="handled">{children}</Body>
           {footer && <View testID={`${testID}-footer`} onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={s.sheetFooter}>{footer}</View>}
         </Animated.View>
+        <SheetToast visible={visible} />
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 // --- Toast -------------------------------------------------------------------
+type ToastState = { msg: string; icon?: IconName; actionTitle?: string; onAction?: () => void };
 type ToastCtx = { show: (msg: string, opts?: { icon?: IconName; actionTitle?: string; onAction?: () => void }) => void };
 const ToastContext = createContext<ToastCtx>({ show: () => {} });
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+// A Sheet is a native Modal, which covers anything drawn by the root. While sheets are open, the newest one draws the
+// toast inside itself, so errors shown from a sheet (e.g. a failed "Delete account") are visible.
+type ToastHost = { toast: ToastState | null; dismiss: () => void; sheets: number[]; openSheet: () => number; closeSheet: (id: number) => void };
+const ToastHostContext = createContext<ToastHost>({ toast: null, dismiss: () => {}, sheets: [], openSheet: () => 0, closeSheet: () => {} });
+let nextSheetId = 1;
+
+function ToastView({ toast, dismiss }: { toast: ToastState; dismiss: () => void }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
-  const [toast, setToast] = useState<{ msg: string; icon?: IconName; actionTitle?: string; onAction?: () => void } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
+  const isError = toast.icon === "alert-circle" || toast.icon === "warning";
+  return (
+    <Animated.View entering={FadeIn} exiting={FadeOut} style={[s.toast, { bottom: insets.bottom + 90 }]} pointerEvents="box-none">
+      <View style={s.toastInner} testID="toast" accessibilityLiveRegion="polite" accessibilityRole={isError ? "alert" : undefined}>
+        <Icon name={toast.icon ?? "checkmark-circle"} size={18} color={isError ? colors.error : colors.success} />
+        <Text style={s.toastText} numberOfLines={3}>{toast.msg}</Text>
+        {toast.actionTitle && (
+          <Pressable onPress={() => { toast.onAction?.(); dismiss(); }} hitSlop={8} testID="toast-action"><Text style={s.toastAction}>{toast.actionTitle}</Text></Pressable>
+        )}
+      </View>
+    </Animated.View>
+  );
+}
+
+function SheetToast({ visible }: { visible: boolean }) {
+  const host = useContext(ToastHostContext);
+  const [id, setId] = useState<number | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const sheetId = host.openSheet(); setId(sheetId);
+    return () => { host.closeSheet(sheetId); setId(null); };
+  }, [visible]);
+  if (!host.toast || id === null || host.sheets[host.sheets.length - 1] !== id) return null;
+  return <ToastView toast={host.toast} dismiss={host.dismiss} />;
+}
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [sheets, setSheets] = useState<number[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const show = useCallback((msg: string, opts?: { icon?: IconName; actionTitle?: string; onAction?: () => void }) => {
     setToast({ msg, ...opts });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), opts?.actionTitle ? 5000 : 2600);
   }, []);
   const value = useMemo(() => ({ show }), [show]);
+  const dismiss = useCallback(() => setToast(null), []);
+  const openSheet = useCallback(() => { const id = nextSheetId++; setSheets(x => [...x, id]); return id; }, []);
+  const closeSheet = useCallback((id: number) => setSheets(x => x.filter(y => y !== id)), []);
+  const host = useMemo(() => ({ toast, dismiss, sheets, openSheet, closeSheet }), [toast, dismiss, sheets, openSheet, closeSheet]);
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      {toast && (
-        <Animated.View entering={FadeIn} exiting={FadeOut} style={[s.toast, { bottom: insets.bottom + 90 }]} pointerEvents="box-none">
-          <View style={s.toastInner} testID="toast">
-            <Icon name={toast.icon ?? "checkmark-circle"} size={18} color={colors.success} />
-            <Text style={s.toastText} numberOfLines={2}>{toast.msg}</Text>
-            {toast.actionTitle && (
-              <Pressable onPress={() => { toast.onAction?.(); setToast(null); }} hitSlop={8} testID="toast-action"><Text style={s.toastAction}>{toast.actionTitle}</Text></Pressable>
-            )}
-          </View>
-        </Animated.View>
-      )}
+      <ToastHostContext.Provider value={host}>
+        {children}
+        {toast && sheets.length === 0 && <ToastView toast={toast} dismiss={dismiss} />}
+      </ToastHostContext.Provider>
     </ToastContext.Provider>
   );
 }

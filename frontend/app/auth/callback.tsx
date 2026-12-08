@@ -7,6 +7,8 @@ import { AuthScreen, createAuthStyles } from "@/src/auth-ui";
 import { useThemeStyles } from "@/src/theme";
 import { Button } from "@/src/ui";
 import { supabase } from "@/src/supabase";
+import { api } from "@/src/api";
+import { useAuth } from "@/src/auth-context";
 
 export default function AuthCallback() {
   const { colors, styles } = useThemeStyles(createAuthStyles);
@@ -15,6 +17,7 @@ export default function AuthCallback() {
   const reset = params.next === "reset" || params.type === "recovery";
   const [error, setError] = useState("");
   const exchange = useRef<Promise<void> | null>(null);
+  const { setUser } = useAuth();
 
   useEffect(() => {
     let active = true;
@@ -28,6 +31,8 @@ export default function AuthCallback() {
         const { error } = await supabase().auth.verifyOtp({ token_hash: String(params.token_hash), type });
         if (error) throw error;
       } else throw new Error("missing code");
+      // Load the account before leaving, so the app doesn't flash the login screen while it loads.
+      if (!reset) { try { setUser(await api.me()); } catch { /* the sign-in listener loads it */ } }
     })();
     exchange.current
       .then(() => { if (active) router.replace(reset ? "/reset-password" : "/"); })
