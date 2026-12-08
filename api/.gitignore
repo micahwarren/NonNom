@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env*.local
+.env
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+
+# Local copy of the Emergent data (contains user data; never commit)
+emergent-export/
