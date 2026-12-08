@@ -15,7 +15,7 @@ export default function LogScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { open: openAddSheet } = useAddSheet();
+  const { open: openAddSheet, setViewDate } = useAddSheet();
   const { user } = useAuth();
   const nomName = user?.nom_name ?? "Nom";
   const params = useLocalSearchParams<{ date?: string }>();
@@ -32,8 +32,10 @@ export default function LogScreen() {
     try { setDay(await api.foodDay(isToday ? undefined : date)); } catch (e: any) { setErr(e.message); }
   }, [date, isToday]);
   useFocusEffect(useCallback(() => { load().finally(() => setLoading(false)); }, [load]));
+  // While a past day is on screen, the + button adds to that day.
+  useFocusEffect(useCallback(() => { setViewDate(isToday ? null : date); return () => setViewDate(null); }, [date, isToday, setViewDate]));
 
-  const goAdd = (meal: Meal) => router.push({ pathname: "/search", params: { meal, date } } as any);
+  const goAdd = (meal: Meal) => router.push({ pathname: "/search", params: isToday ? { meal } : { meal, date } } as any);
   const totals = day?.totals;
 
   return (

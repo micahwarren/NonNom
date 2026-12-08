@@ -103,7 +103,7 @@ export function EditFoodSheet({ item, onClose, onChanged }: { item: FoodEntry | 
 }
 
 // --- Confirm a database product (search / barcode) -------------------------------
-export function DbFoodSheet({ food, onClose, onLogged, source }: { food: DbFood | null; onClose: () => void; onLogged: () => void; source: "search" | "barcode" }) {
+export function DbFoodSheet({ food, onClose, onLogged, source, loggedDate }: { food: DbFood | null; onClose: () => void; onLogged: () => void; source: "search" | "barcode"; loggedDate?: string }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
   const toast = useToast();
   const [qty, setQty] = useState("1");
@@ -121,7 +121,7 @@ export function DbFoodSheet({ food, onClose, onLogged, source }: { food: DbFood 
     const item: FoodItemIn = {
       name: food!.name, brand: food!.brand, calories: calc(base!.calories), protein_g: calc(base!.protein_g), carbs_g: calc(base!.carbs_g), fat_g: calc(base!.fat_g),
       fiber_g: base!.fiber_g != null ? calc(base!.fiber_g) : null, sugar_g: base!.sugar_g != null ? calc(base!.sugar_g) : null, sodium_mg: base!.sodium_mg != null ? calc(base!.sodium_mg) : null,
-      serving_label: unit === "serving" ? food!.serving_label : "100 g", quantity: q, meal, source, data_source: "database", barcode: food!.barcode, provider: food!.provider, provider_id: food!.provider_id,
+      serving_label: unit === "serving" ? food!.serving_label : "100 g", quantity: q, meal, source, data_source: "database", barcode: food!.barcode, provider: food!.provider, provider_id: food!.provider_id, logged_date: loggedDate,
     };
     try {
       const r = await api.logFood(item);
@@ -183,7 +183,7 @@ function Nutri({ label, v, color, big }: { label: string; v: string; color?: str
 }
 
 // --- Confirm AI-detected items before logging -----------------------------------
-export function ConfirmItems({ items: initial, meal: initialMeal, imagePath, scanId, onDone, onCancel, source }: { items: AiItem[]; meal: Meal; imagePath?: string | null; scanId?: string; onDone: () => void; onCancel: () => void | Promise<void>; source: "photo" | "describe" }) {
+export function ConfirmItems({ items: initial, meal: initialMeal, imagePath, scanId, onDone, onCancel, source, loggedDate }: { items: AiItem[]; meal: Meal; imagePath?: string | null; scanId?: string; onDone: () => void; onCancel: () => void | Promise<void>; source: "photo" | "describe"; loggedDate?: string }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
   const toast = useToast();
   const router = useRouter();
@@ -200,7 +200,7 @@ export function ConfirmItems({ items: initial, meal: initialMeal, imagePath, sca
     setBusy(true);
     const payload: FoodItemIn[] = items.map(i => { const q = parseFloat(i.qty) || 1; return { name: i.name, serving_label: i.serving_label, quantity: q, calories: Math.round(i.calories * q), protein_g: +(i.protein_g * q).toFixed(1), carbs_g: +(i.carbs_g * q).toFixed(1), fat_g: +(i.fat_g * q).toFixed(1), source, data_source: i.data_source ?? "ai_estimate" }; });
     try {
-      const r = await api.logFoodBatch(payload, meal, imagePath ?? null, scanId);
+      const r = await api.logFoodBatch(payload, meal, imagePath ?? null, scanId, loggedDate);
       track("meal_logged", { source, items: payload.length });
       toast.show(`Logged ${payload.length} item${payload.length > 1 ? "s" : ""} to ${meal}`);
       if (r.unlocked?.length) setTimeout(() => toast.show(`Achievement unlocked: ${r.unlocked[0].name}`, { icon: "trophy" }), 900);

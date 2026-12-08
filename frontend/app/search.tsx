@@ -36,12 +36,12 @@ export default function SearchScreen() {
   }
 
   async function relog(item: FoodEntry) {
-    try { await api.duplicateFood(item.id, params.meal); track("meal_logged", { source: "recent" }); toast.show(`Logged ${item.name}`); router.back(); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); }
+    try { await api.duplicateFood(item.id, params.meal, params.date); track("meal_logged", { source: "recent" }); toast.show(`Logged ${item.name}`); router.back(); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); }
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScreenHeader title="Search Food" onBack={() => router.back()} close subtitle={params.meal ? `Adding to ${params.meal}` : undefined} />
+      <ScreenHeader title="Search Food" onBack={() => router.back()} close subtitle={addingTo(params.meal, params.date)} />
       <View style={styles.searchBox}>
         <Icon name="search" size={18} color={colors.muted} />
         <TextInput ref={inputRef} value={q} onChangeText={onChange} placeholder="Chicken breast, banana, Greek yogurt…" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={() => q.trim().length >= 2 && search(q.trim())} testID="search-input" autoCorrect={false} />
@@ -87,13 +87,21 @@ export default function SearchScreen() {
         />
       )}
 
-      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={() => router.back()} source="search" />
-      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={() => router.back()} />
+      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={() => router.back()} source="search" loggedDate={params.date} />
+      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={() => router.back()} loggedDate={params.date} />
     </View>
   );
 }
 
-export function ManualSheet({ visible, onClose, meal: initialMeal, initialName = "", onLogged }: { visible: boolean; onClose: () => void; meal?: Meal; initialName?: string; onLogged: () => void }) {
+// "Adding to lunch · Sun, Dec 7": the date part appears only for a past day.
+export function addingTo(meal?: string, date?: string) {
+  const day = date ? new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : null;
+  if (meal && day) return `Adding to ${meal} · ${day}`;
+  if (meal) return `Adding to ${meal}`;
+  return day ? `Adding to ${day}` : undefined;
+}
+
+export function ManualSheet({ visible, onClose, meal: initialMeal, initialName = "", onLogged, loggedDate }: { visible: boolean; onClose: () => void; meal?: Meal; initialName?: string; onLogged: () => void; loggedDate?: string }) {
   const { styles } = useThemeStyles(createStyles);
   const toast = useToast();
   const [name, setName] = useState(initialName); const [cal, setCal] = useState(""); const [p, setP] = useState(""); const [c, setC] = useState(""); const [f, setF] = useState(""); const [serving, setServing] = useState("");
@@ -104,7 +112,7 @@ export function ManualSheet({ visible, onClose, meal: initialMeal, initialName =
     if (!name.trim() || cal === "") return toast.show("Add a name and calories", { icon: "alert-circle" });
     setBusy(true);
     try {
-      await api.logFood({ name: name.trim(), calories: parseFloat(cal) || 0, protein_g: parseFloat(p) || 0, carbs_g: parseFloat(c) || 0, fat_g: parseFloat(f) || 0, serving_label: serving.trim() || "1 serving", meal, source: "manual", data_source: "user" });
+      await api.logFood({ name: name.trim(), calories: parseFloat(cal) || 0, protein_g: parseFloat(p) || 0, carbs_g: parseFloat(c) || 0, fat_g: parseFloat(f) || 0, serving_label: serving.trim() || "1 serving", meal, source: "manual", data_source: "user", logged_date: loggedDate });
       track("meal_logged", { source: "manual" }); toast.show(`Added ${name.trim()}`); onClose(); onLogged();
     } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
   }

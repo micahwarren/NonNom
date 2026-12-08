@@ -16,7 +16,7 @@ import {
   effectiveStreak, equippedFor, freezeStatus, touchStreak, userTargets,
 } from "../nutrition";
 import { getObject } from "../storage";
-import { foodOut } from "./food";
+import { foodOut, loggedAtFor } from "./food";
 
 type Row = Record<string, any>;
 const isObj = (x: unknown): x is Row => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -357,7 +357,10 @@ del("/saved-meals/:id", async ({ user, params }) => {
 post("/saved-meals/:id/log", async ({ user, params, body, tz }) => {
   const u = await user();
   const mealId = oid(params.id);
-  const meal = v.optOneOf(await body(), "meal", MEALS);
+  const b = await body();
+  const meal = v.optOneOf(b, "meal", MEALS);
+  const loggedDate = v.optStr(b, "logged_date") ?? null; // the day being viewed (YYYY-MM-DD)
+  if (loggedDate) parseDay(loggedDate);
   return reactToLog("food", u, tz, async () => {
     const db = sql();
     const [d] = await db<Row[]>`select * from saved_meals where id = ${mealId} and user_id = ${u.id}`;
@@ -367,7 +370,7 @@ post("/saved-meals/:id/log", async ({ user, params, body, tz }) => {
       id: newId(now), user_id: u.id, name: d.name, brand: null, meal: meal ?? inferMeal(tz, now), serving_label: "1 serving", quantity: 1,
       calories: d.calories, protein_g: d.protein_g, carbs_g: d.carbs_g, fat_g: d.fat_g, fiber_g: null, sugar_g: null, sodium_mg: null,
       source: "saved", data_source: "ai_estimate", barcode: null, provider: null, provider_id: null, image_path: null, scan_id: null,
-      health_score: 5, logged_at: now,
+      health_score: 5, logged_at: loggedDate ? loggedAtFor(loggedDate, tz) : now,
     };
     const [entry] = await db<Row[]>`insert into food_logs ${db(row as never)} returning *`;
     await db`update saved_meals set times_logged = times_logged + 1 where id = ${d.id}`;

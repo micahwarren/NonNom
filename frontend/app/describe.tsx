@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
 import { AiItem, api, Meal } from "@/src/api";
 import { Button, Card, ErrorState, Icon, ScreenHeader } from "@/src/ui";
@@ -13,6 +13,9 @@ const EXAMPLES = ["Two eggs, three strips of bacon, toast with butter", "Chicken
 export default function DescribeScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
+  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const { isPremium } = useAuth();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,8 +50,8 @@ export default function DescribeScreen() {
             {busy && <Text style={styles.status}>Buddy is reading your meal…</Text>}
             {error && (
               error.status === 402 && !isPremium
-                ? <Card><ErrorState title="Free limit reached" message={error.msg} onRetry={() => router.push("/paywall")} secondaryTitle="Search instead" onSecondary={() => router.replace("/search")} /></Card>
-                : <Card><ErrorState title="Buddy couldn't understand that" message={error.msg} onRetry={parse} secondaryTitle="Enter manually" onSecondary={() => router.replace("/search")} /></Card>
+                ? <Card><ErrorState title="Free limit reached" message={error.msg} onRetry={() => router.push("/paywall")} secondaryTitle="Search instead" onSecondary={() => router.replace(withDate("/search"))} /></Card>
+                : <Card><ErrorState title="Buddy couldn't understand that" message={error.msg} onRetry={parse} secondaryTitle="Enter manually" onSecondary={() => router.replace(withDate("/search"))} /></Card>
             )}
             <Text style={styles.examplesTitle}>Try something like</Text>
             {EXAMPLES.map(e => <Button key={e} title={e} variant="secondary" size="sm" onPress={() => setText(e)} style={{ alignSelf: "flex-start", maxWidth: "100%" }} />)}
@@ -56,7 +59,7 @@ export default function DescribeScreen() {
         ) : (
           <>
             <Text style={styles.found}>We found {result.items.length} item{result.items.length === 1 ? "" : "s"}</Text>
-            <ConfirmItems items={result.items} meal={result.meal} source="describe" onDone={() => router.replace("/(tabs)/log")} onCancel={() => setResult(null)} />
+            <ConfirmItems items={result.items} meal={result.meal} source="describe" loggedDate={date} onDone={finish} onCancel={() => setResult(null)} />
           </>
         )}
       </ScrollView>

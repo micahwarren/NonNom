@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
 import { api, Meal, SavedMeal } from "@/src/api";
 import { Button, Card, EmptyState, ErrorState, MealPicker, ScreenHeader, Sheet, Skeleton, useToast } from "@/src/ui";
@@ -11,6 +11,9 @@ import { track } from "@/src/analytics";
 export default function SavedMeals() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
+  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const toast = useToast();
   const [items, setItems] = useState<SavedMeal[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -24,7 +27,7 @@ export default function SavedMeals() {
 
   async function logNow(m: SavedMeal, withMeal?: Meal) {
     setBusy(true);
-    try { await api.logSavedMeal(m.id, withMeal); track("meal_logged", { source: "saved" }); toast.show(`Logged ${m.name}`, { icon: "checkmark-circle" }); setLogging(null); router.replace("/(tabs)/log"); }
+    try { await api.logSavedMeal(m.id, withMeal, date); track("meal_logged", { source: "saved" }); toast.show(`Logged ${m.name}`, { icon: "checkmark-circle" }); setLogging(null); finish(); }
     catch (e: any) { toast.show(e.message ?? "Couldn't log", { icon: "alert-circle" }); } finally { setBusy(false); }
   }
   async function remove(m: SavedMeal) {

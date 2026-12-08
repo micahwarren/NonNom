@@ -123,9 +123,12 @@ export const api = {
 
   foodDay: (date?: string) => request<FoodDay>(`/food${date ? `?date=${date}` : ""}`),
   logFood: (item: FoodItemIn) => request<FoodEntry & { unlocked: Achievement[] }>("/food", { method: "POST", body: json(item) }),
-  logFoodBatch: (items: FoodItemIn[], meal?: Meal, image_path?: string | null, scan_id?: string) => request<{ items: FoodEntry[]; unlocked: Achievement[] }>("/food/batch", { method: "POST", body: json({ items, meal, image_path, scan_id }) }),
+  logFoodBatch: (items: FoodItemIn[], meal?: Meal, image_path?: string | null, scan_id?: string, logged_date?: string) => request<{ items: FoodEntry[]; unlocked: Achievement[] }>("/food/batch", { method: "POST", body: json({ items, meal, image_path, scan_id, logged_date }) }),
   editFood: (id: string, patch: Partial<Pick<FoodEntry, "name" | "calories" | "protein_g" | "carbs_g" | "fat_g" | "serving_label" | "quantity" | "meal">>) => request<FoodEntry>(`/food/${id}`, { method: "PATCH", body: json(patch) }),
-  duplicateFood: (id: string, meal?: Meal) => request<FoodEntry>(`/food/${id}/duplicate${meal ? `?meal=${meal}` : ""}`, { method: "POST" }),
+  duplicateFood: (id: string, meal?: Meal, date?: string) => {
+    const q = new URLSearchParams({ ...(meal ? { meal } : {}), ...(date ? { date } : {}) }).toString();
+    return request<FoodEntry>(`/food/${id}/duplicate${q ? `?${q}` : ""}`, { method: "POST" });
+  },
   deleteFood: (id: string) => request(`/food/${id}`, { method: "DELETE" }),
   recentFoods: () => request<FoodEntry[]>("/food/recent"),
   analyzePhoto: (image_base64: string) => request<{ scan_id: string; items: AiItem[]; confidence: string; image_path: string | null; suggested_meal: Meal }>("/food/photo/analyze", { method: "POST", body: json({ image_base64 }) }),
@@ -147,7 +150,7 @@ export const api = {
   savedMeals: () => request<{ items: SavedMeal[] }>("/saved-meals"),
   saveMeal: (m: Suggestion) => request<SavedMeal>("/saved-meals", { method: "POST", body: json({ ...m, servings: m.servings ?? 1, ingredients: m.ingredients ?? [] }) }),
   deleteSavedMeal: (id: string) => request<{ deleted: boolean }>(`/saved-meals/${id}`, { method: "DELETE" }),
-  logSavedMeal: (id: string, meal?: Meal) => request<{ entry: FoodEntry; unlocked: Achievement[] }>(`/saved-meals/${id}/log`, { method: "POST", body: json({ meal }) }),
+  logSavedMeal: (id: string, meal?: Meal, logged_date?: string) => request<{ entry: FoodEntry; unlocked: Achievement[] }>(`/saved-meals/${id}/log`, { method: "POST", body: json({ meal, logged_date }) }),
   // social
   searchUsers: (q: string) => request<{ results: SocialUser[] }>(`/social/users/search?q=${encodeURIComponent(q)}`),
   friends: () => request<{ friends: SocialUser[]; incoming: SocialUser[]; outgoing: SocialUser[] }>("/social/friends"),

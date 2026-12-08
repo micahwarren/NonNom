@@ -70,7 +70,7 @@ export function foodOut(d: Row, tz = 0) {
 }
 
 /** Today → now; another day → local noon of that day. */
-function loggedAtFor(loggedDate: string | null | undefined, tz: number): Date {
+export function loggedAtFor(loggedDate: string | null | undefined, tz: number): Date {
   if (!loggedDate) return nowUtc();
   const day = parseDay(loggedDate);
   if (day === localToday(tz)) return nowUtc();
@@ -143,8 +143,10 @@ post("/food/batch", async ({ user, body, tz }) => {
   const meal = v.optOneOf(b, "meal", MEALS) ?? null;
   const imagePath = v.optStr(b, "image_path") ?? null;
   const scanId = v.optStr(b, "scan_id") ?? null;
+  const batchDate = v.optStr(b, "logged_date") ?? null; // the day being viewed (YYYY-MM-DD); items may also carry their own
+  if (batchDate) parseDay(batchDate);
   return reactToLog("food", u, tz, async () => {
-    const docs = items.map(i => docFrom(i, u, tz, meal, imagePath));
+    const docs = items.map(i => docFrom({ ...i, logged_date: i.logged_date ?? batchDate }, u, tz, meal, imagePath));
     const ids = new Set(docs.map(d => d.scan_id).filter(Boolean));
     if (scanId) ids.add(scanId);
     if (ids.size > 1) throw new HttpError(400, "Log one photo scan at a time");
@@ -350,13 +352,15 @@ post("/food/:log_id/duplicate", async ({ user, params, query, tz }) => {
   const u = await user();
   const id = oid(params.log_id, "log id");
   const mealQ = query.get("meal");
+  const dateQ = query.get("date"); // log the copy on this day (YYYY-MM-DD) instead of now
+  if (dateQ) parseDay(dateQ);
   if (mealQ !== null && !MEALS.includes(mealQ as Meal))
     throw new ValidationError([{ loc: ["query", "meal"], msg: `Input should be ${MEALS.map(m => `'${m}'`).join(", ")}`, type: "literal_error" }]);
   return reactToLog("food", u, tz, async () => {
     const db = sql();
     const [existing] = await db<Row[]>`select * from food_logs where id = ${id} and user_id = ${u.id}`;
     if (!existing) throw notFound();
-    const d = { ...existing, id: newId(), logged_at: nowUtc(), meal: mealQ || inferMeal(tz) };
+    const d = { ...existing, id: newId(), logged_at: loggedAtFor(dateQ, tz), meal: mealQ || inferMeal(tz) };
     await insertFoods([d]);
     const unlocked = await afterLog(u, tz);
     return { ...foodOut(d, tz), unlocked };

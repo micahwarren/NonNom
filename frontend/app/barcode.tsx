@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Linking, Platform, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
@@ -15,6 +15,9 @@ type Status = "idle" | "looking" | "found" | "notfound" | "error";
 export default function BarcodeScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
+  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const [permission, requestPermission] = useCameraPermissions();
   const [status, setStatus] = useState<Status>("idle");
   const [product, setProduct] = useState<DbFood | null>(null);
@@ -72,9 +75,9 @@ export default function BarcodeScreen() {
           <Card>
             <ErrorState title="We couldn't find this product." message="It isn't in Open Food Facts yet. You can search by name, enter nutrition from the label, or take a photo." onRetry={reset} />
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <Button title="Search" variant="secondary" size="sm" onPress={() => router.replace("/search")} style={{ flex: 1 }} />
+              <Button title="Search" variant="secondary" size="sm" onPress={() => router.replace(withDate("/search"))} style={{ flex: 1 }} />
               <Button title="Enter manually" variant="secondary" size="sm" onPress={() => setManual(true)} style={{ flex: 1 }} testID="barcode-manual" />
-              <Button title="Photo" variant="secondary" size="sm" onPress={() => router.replace("/scan")} style={{ flex: 1 }} />
+              <Button title="Photo" variant="secondary" size="sm" onPress={() => router.replace(withDate("/scan"))} style={{ flex: 1 }} />
             </View>
           </Card>
         )}
@@ -90,8 +93,8 @@ export default function BarcodeScreen() {
         )}
       </View>
 
-      <DbFoodSheet food={status === "found" ? product : null} onClose={reset} onLogged={() => router.back()} source="barcode" />
-      <ManualSheet visible={manual} onClose={() => setManual(false)} onLogged={() => router.back()} />
+      <DbFoodSheet food={status === "found" ? product : null} onClose={reset} onLogged={() => router.back()} source="barcode" loggedDate={date} />
+      <ManualSheet visible={manual} onClose={() => setManual(false)} onLogged={() => router.back()} loggedDate={date} />
     </View>
   );
 }

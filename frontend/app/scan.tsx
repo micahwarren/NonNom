@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Image, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
 import { AiItem, api, Meal } from "@/src/api";
@@ -13,6 +13,9 @@ import { track } from "@/src/analytics";
 export default function Scan() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
+  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const { user, isPremium } = useAuth();
   const toast = useToast();
   const [imageUri, setImageUri] = useState<string | null>(null);
@@ -98,11 +101,11 @@ export default function Scan() {
                 <Text style={styles.hint}>Premium includes unlimited AI scans. Barcode scanning and search are always free and unlimited.</Text>
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>
                   <Button title="Try Premium" onPress={() => router.push("/paywall")} size="sm" />
-                  <Button title="Scan barcode" variant="secondary" size="sm" onPress={() => router.replace("/barcode")} />
+                  <Button title="Scan barcode" variant="secondary" size="sm" onPress={() => router.replace(withDate("/barcode"))} />
                 </View>
               </View>
             ) : (
-              <ErrorState title="Buddy couldn't recognize this meal." message={error.msg} onRetry={() => pickImage("camera")} secondaryTitle="Enter manually" onSecondary={() => router.replace("/search")} />
+              <ErrorState title="Buddy couldn't recognize this meal." message={error.msg} onRetry={() => pickImage("camera")} secondaryTitle="Enter manually" onSecondary={() => router.replace(withDate("/search"))} />
             )}
           </Card>
         )}
@@ -112,7 +115,7 @@ export default function Scan() {
             {imageUri && <Image source={{ uri: imageUri }} style={styles.resultImg} />}
             {result.items.length === 0 && <ErrorState title="No food detected" message="Try a clearer photo, or add items below." />}
             {!isPremium && <Text style={styles.hint} testID="scan-refund-hint">Start over without logging to get this free scan back.</Text>}
-            <ConfirmItems items={result.items} meal={result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" onDone={() => router.replace("/(tabs)/log")} onCancel={startOver} />
+            <ConfirmItems items={result.items} meal={result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" loggedDate={date} onDone={finish} onCancel={startOver} />
           </View>
         )}
       </ScrollView>
