@@ -2,14 +2,14 @@
 // Bump TERMS_VERSION / PRIVACY_VERSION whenever the copy changes; users are asked to accept again.
 import { pyIso } from "./core";
 
-export const TERMS_VERSION = "2026-06-01";
-export const PRIVACY_VERSION = "2026-06-01";
+export const TERMS_VERSION = "2026-12-08";
+export const PRIVACY_VERSION = "2026-12-08";
 export const PLACEHOLDERS: string[] = ["[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"];
 
 export const TERMS: Record<string, any> = {
   "title": "Terms of Service",
-  "version": "2026-06-01",
-  "effective": "June 1, 2026",
+  "version": "2026-12-08",
+  "effective": "December 8, 2026",
   "intro": "These Terms of Service (\"Terms\") govern your use of the NomNom mobile application and related services (the \"Service\") provided by Nom Apps LLC (\"we\", \"us\"). Please read them carefully. Bracketed text marks business details still to be supplied by the app owner.",
   "sections": [
     {
@@ -111,7 +111,7 @@ export const TERMS: Record<string, any> = {
     {
       "h": "15. Third-party services",
       "p": [
-        "The Service relies on third parties, including: Emergent (application hosting, database hosting and the gateway through which AI requests are sent), OpenAI models (food photo recognition, meal descriptions, meal suggestions and interpretation of free-text feeling check-ins), USDA FoodData Central and Open Food Facts (food data), RevenueCat together with the Apple App Store and Google Play (subscriptions and payments), Apple and Google push-notification services and Emergent's push relay (notifications), and Emergent Object Storage (private storage of meal photos). Their availability and accuracy are outside our control, and their own terms may apply to you."
+        "The Service relies on third parties, including: Supabase (accounts and sign-in emails, database hosting and private storage of meal photos), Vercel (hosting of the NomNom server), Google Gemini models (food photo recognition, meal descriptions, meal suggestions and interpretation of free-text feeling check-ins), USDA FoodData Central and Open Food Facts (food data), RevenueCat together with the Apple App Store and Google Play (subscriptions and payments), and Expo together with Apple and Google push-notification services (notifications). Their availability and accuracy are outside our control, and their own terms may apply to you."
       ]
     },
     {
@@ -161,8 +161,8 @@ export const TERMS: Record<string, any> = {
 
 export const PRIVACY: Record<string, any> = {
   "title": "Privacy Policy",
-  "version": "2026-06-01",
-  "effective": "June 1, 2026",
+  "version": "2026-12-08",
+  "effective": "December 8, 2026",
   "intro": "This Privacy Policy explains what NomNom, operated by Nom Apps LLC, actually collects, why, where it goes and the choices you have. It was written from an audit of the app's implementation. Bracketed text marks business details still to be supplied by the app owner.",
   "sections": [
     {
@@ -208,11 +208,12 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "5. Who receives your information",
       "p": [
-        "Emergent — hosts the NomNom backend, MongoDB database and private object storage, and operates the gateway through which AI requests and push notifications are relayed.",
-        "OpenAI (via the Emergent gateway) — receives meal photos, typed meal descriptions, your remaining nutrition targets, dietary preferences, allergies, today's food names and free-text feeling notes only when you use those features. We do not send your name, email or identifiers. Provider terms govern their retention; we do not permit use of your data to train their models where the gateway allows us to opt out.",
+        "Supabase — hosts the NomNom database and private photo storage, manages accounts and sends sign-up and password-reset emails (through our email delivery provider).",
+        "Vercel — runs the NomNom server that the app talks to.",
+        "Google (Gemini API) — receives meal photos, typed meal descriptions, your remaining nutrition targets, dietary preferences, allergies, today's food names and free-text feeling notes only when you use those features. We do not send your name, email or identifiers. We use Google's paid API service, under which Google does not use this content to train its models; provider terms govern retention.",
         "USDA FoodData Central and Open Food Facts — receive only the search text or barcode you look up, not your identity.",
         "RevenueCat, Apple App Store and Google Play — process subscription purchases. RevenueCat receives an anonymous app user ID equal to your NomNom account ID and purchase receipts; Apple/Google hold your payment details, which we never see.",
-        "Apple Push Notification service, Firebase Cloud Messaging and Emergent's push relay (SuprSend) — receive your device token and the notification text in order to deliver notifications you enabled.",
+        "Expo push service, Apple Push Notification service and Firebase Cloud Messaging — receive your device token and the notification text in order to deliver notifications you enabled.",
         "Other users — only your username, display name, Nom appearance and, subject to your privacy toggles, streak, achievements and goal-completion posts.",
         "Authorities or others when required by law, to protect rights and safety, or as part of a merger or acquisition (you would be notified)."
       ]
@@ -220,7 +221,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "6. Where information is stored",
       "p": [
-        "Data is stored in the Emergent-hosted infrastructure in [HOSTING REGION — confirm with Emergent]. Transfers to the providers above may involve other countries; we rely on their contractual safeguards. If you are in the EU/UK, the legal bases we rely on are performance of our contract with you (running the Service), your consent (camera/photos, notifications, optional feeling check-ins and free text) and our legitimate interests (security, abuse prevention, aggregated analytics). You may withdraw consent at any time in the app."
+        "Data is stored with Supabase and Vercel in the United States. Transfers to the providers above may involve other countries; we rely on their contractual safeguards. If you are in the EU/UK, the legal bases we rely on are performance of our contract with you (running the Service), your consent (camera/photos, notifications, optional feeling check-ins and free text) and our legitimate interests (security, abuse prevention, aggregated analytics). You may withdraw consent at any time in the app."
       ]
     },
     {

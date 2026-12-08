@@ -177,7 +177,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 export function useAuthToken() {
   const [token, setToken] = useState<string | null>(null);
-  useEffect(() => { getAuthToken().then(setToken); }, []);
+  useEffect(() => {
+    getAuthToken().then(setToken);
+    // Supabase access tokens last an hour; photo URLs carry the token, so follow refreshes.
+    if (!supabaseConfigured) return;
+    const sub = supabase().auth.onAuthStateChange((_event, session) => setToken(session?.access_token ?? null)).data.subscription;
+    return () => sub.unsubscribe();
+  }, []);
   return token;
 }
 export function useAuth() {

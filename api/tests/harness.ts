@@ -48,7 +48,7 @@ const accounts = new Map<string, { id: string; email: string; user_metadata: Rec
 export function account(email: string, meta: Record<string, unknown> = {}) {
   let a = accounts.get(email);
   if (!a) {
-    a = { id: randomUUID(), email, user_metadata: { name: email.split("@")[0], terms_version: "2026-06-01", privacy_version: "2026-06-01", ...meta } };
+    a = { id: randomUUID(), email, user_metadata: { name: email.split("@")[0], terms_version: "2026-12-08", privacy_version: "2026-12-08", ...meta } };
     accounts.set(email, a);
   }
   return `token:${email}`;
