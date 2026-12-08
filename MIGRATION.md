@@ -50,8 +50,8 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
 2. Go to **Project Settings → Vault** and add a secret named `nomnom_cron_secret`. Its value is the same as CRON_SECRET in Vercel.
 3. In `supabase/reminders-cron.sql`, replace `YOUR-API.vercel.app` with your API address. Then run the file in the SQL Editor.
 4. In RevenueCat, go to **Project settings → Integrations → Webhooks** and add a webhook:
-   - URL: `https://<your-api>.vercel.app/api/billing/revenuecat/webhook`
-   - Authorization header: the same value as REVENUECAT_WEBHOOK_AUTH.
+   - URL: `https://<your-api>.vercel.app/api/webhooks/revenuecat`
+   - Authorization header: `Bearer ` followed by the same value as REVENUECAT_WEBHOOK_AUTH.
 5. Still in RevenueCat, open the iOS app settings and check that the **In-App Purchase key (P8)** is uploaded.
 
 ## 4. Copy the data from Emergent
