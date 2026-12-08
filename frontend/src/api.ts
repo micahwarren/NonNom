@@ -9,7 +9,7 @@ export function registerEntitlementSync(sync: () => Promise<void>) {
   entitlementSync = sync;
   return () => { if (entitlementSync === sync) entitlementSync = null; };
 }
-const needsEntitlement = (path: string) => ["/ai/feed-me", "/food/photo/analyze", "/food/describe", "/me/usage", "/buddy/cosmetics", "/buddy/equip", "/saved-meals"].includes(path.split("?")[0]);
+const needsEntitlement = (path: string) => ["/food/photo/analyze", "/food/describe", "/me/usage", "/buddy/cosmetics", "/buddy/equip", "/saved-meals"].includes(path.split("?")[0]);
 
 export type Targets = { calories: number; protein_g: number; carbs_g: number; fat_g: number; water_ml: number };
 export type TargetPreview = Targets & { rationale?: string[]; fiber_g?: number; warnings?: string[]; sources?: { id: string; title: string; url: string }[]; reference_weight_kg?: number; protein_g_per_kg?: number; macro_calories?: number; baseline_calories?: number; baseline_protein_g?: number; protein_energy_percent?: number };
@@ -51,7 +51,7 @@ export type DaySummary = {
 export type DbFood = {
   provider: string; provider_id: string; name: string; brand: string | null; serving_label: string; serving_g: number;
   per_serving: { calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number };
-  per_100g: DbFood["per_serving"]; image_url: string | null; barcode: string | null; data_source: "database";
+  per_100g: DbFood["per_serving"]; image_url: string | null; barcode: string | null; data_source: "database" | "ai_estimate";
 };
 export type AiItem = { name: string; serving_label: string; calories: number; protein_g: number; carbs_g: number; fat_g: number; quantity: number; data_source: "ai_estimate" };
 export type Cosmetic = { id: string; name: string; category: string; asset: string; premium_required: boolean; unlock_type: string; sort_order: number; available: boolean; owned: boolean };
@@ -137,11 +137,11 @@ export const api = {
   searchFood: (q: string) => request<{ results: DbFood[]; providers: string[] }>(`/food/search?q=${encodeURIComponent(q)}`),
   barcode: (code: string) => request<{ product: DbFood }>(`/food/barcode/${encodeURIComponent(code)}`),
 
-  logWater: (amount_ml: number) => request<{ id: string; unlocked: Achievement[] }>("/water", { method: "POST", body: json({ amount_ml }) }),
+  logWater: (amount_ml: number, logged_date?: string) => request<{ id: string; unlocked: Achievement[] }>("/water", { method: "POST", body: json({ amount_ml, logged_date }) }),
   undoWater: (id: string) => request(`/water/${id}`, { method: "DELETE" }),
   waterToday: () => request<{ id: string; amount_ml: number; logged_at: string }[]>("/water"),
-  logWeight: (weight_kg: number) => request("/weight", { method: "POST", body: json({ weight_kg }) }),
-  logExercise: (activity: string, duration_min: number, calories_burned: number) => request("/exercise", { method: "POST", body: json({ activity, duration_min, calories_burned }) }),
+  logWeight: (weight_kg: number, logged_date?: string) => request("/weight", { method: "POST", body: json({ weight_kg, logged_date }) }),
+  logExercise: (activity: string, duration_min: number, calories_burned: number, logged_date?: string) => request("/exercise", { method: "POST", body: json({ activity, duration_min, calories_burned, logged_date }) }),
 
   summaryToday: () => request<DaySummary>("/summary/today"),
   summaryHistory: (days = 7) => request<DaySummary[]>(`/summary/history?days=${days}`),
@@ -164,7 +164,6 @@ export const api = {
   react: (postId: string, type: ReactionType) => request<{ my_reaction: ReactionType | null }>(`/social/posts/${postId}/react`, { method: "POST", body: json({ type }) }),
   buddies: () => request<{ me: SocialUser; friends: SocialUser[] }>("/social/buddies"),
   devAdvanceDay: () => request<{ ok: boolean; today: string; streak_days: number; level: number }>("/dev/advance-day", { method: "POST" }),
-  feedMe: (exclude: string[] = []) => request<{ remaining: Targets; suggestions: Suggestion[] }>("/ai/feed-me", { method: "POST", body: json({ exclude: exclude.slice(-12) }) }),
 
   cosmetics: () => request<{ items: Cosmetic[]; equipped: Equipped; categories: string[] }>("/buddy/cosmetics"),
   equip: (category: string, cosmetic_id: string) => request<{ equipped: Equipped }>("/buddy/equip", { method: "POST", body: json({ category, cosmetic_id }) }),

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
@@ -11,6 +11,7 @@ import { track } from "@/src/analytics";
 export default function WeightScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to another day
   const toast = useToast();
   const { user, refresh } = useAuth();
   const [units, setUnits] = useState<"imperial" | "metric">(user?.profile?.units ?? "imperial");
@@ -23,7 +24,7 @@ export default function WeightScreen() {
     if (!v) return toast.show("Enter your weight", { icon: "alert-circle" });
     setBusy(true);
     try {
-      await api.logWeight(weightToKg(v, units));
+      await api.logWeight(weightToKg(v, units), date);
       if (units !== user?.profile?.units) await api.updateMe({ profile: { units } });
       track("weight_logged"); await refresh(); toast.show("Weight logged"); router.back();
     } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }

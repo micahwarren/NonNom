@@ -85,7 +85,6 @@ function RouterGate() {
       <Stack.Screen name="search" options={{ presentation: "modal" }} />
       <Stack.Screen name="weight" options={{ presentation: "modal" }} />
       <Stack.Screen name="exercise" options={{ presentation: "modal" }} />
-      <Stack.Screen name="feed-me" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

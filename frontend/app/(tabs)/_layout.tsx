@@ -16,7 +16,7 @@ function AddButton() {
   const { open } = useAddSheet();
   return (
     <View style={styles.addWrap} pointerEvents="box-none">
-      <Pressable testID="tab-add" onPress={open} accessibilityRole="button" accessibilityLabel="Add"
+      <Pressable testID="tab-add" onPress={() => open()} accessibilityRole="button" accessibilityLabel="Add"
         style={({ pressed }) => [styles.addBtn, pressed && { transform: [{ scale: 0.94 }] }]}>
         <Icon name="add" size={30} color={colors.onBrandPrimary} />
       </Pressable>

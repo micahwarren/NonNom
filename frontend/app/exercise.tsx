@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
 import { api } from "@/src/api";
 import { Button, Card, Chip, Field, ScreenHeader, useToast } from "@/src/ui";
@@ -11,6 +11,7 @@ const PRESETS = ["Walking", "Running", "Cycling", "Strength", "Yoga", "Swimming"
 export default function ExerciseScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
+  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to another day
   const toast = useToast();
   const [activity, setActivity] = useState("Walking");
   const [duration, setDuration] = useState("30");
@@ -21,7 +22,7 @@ export default function ExerciseScreen() {
     const d = parseInt(duration, 10), c = parseInt(calories || "0", 10);
     if (!activity.trim() || !d) return toast.show("Add an activity and duration", { icon: "alert-circle" });
     setBusy(true);
-    try { await api.logExercise(activity.trim(), d, c); track("exercise_logged"); toast.show("Exercise logged"); router.back(); }
+    try { await api.logExercise(activity.trim(), d, c, date); track("exercise_logged"); toast.show("Exercise logged"); router.back(); }
     catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
   }
 

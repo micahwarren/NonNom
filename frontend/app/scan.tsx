@@ -13,8 +13,8 @@ import { track } from "@/src/analytics";
 export default function Scan() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
-  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
+  const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
   const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const { user, isPremium } = useAuth();
   const toast = useToast();
@@ -115,7 +115,7 @@ export default function Scan() {
             {imageUri && <Image source={{ uri: imageUri }} style={styles.resultImg} />}
             {result.items.length === 0 && <ErrorState title="No food detected" message="Try a clearer photo, or add items below." />}
             {!isPremium && <Text style={styles.hint} testID="scan-refund-hint">Start over without logging to get this free scan back.</Text>}
-            <ConfirmItems items={result.items} meal={result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" loggedDate={date} onDone={finish} onCancel={startOver} />
+            <ConfirmItems items={result.items} meal={mealParam ?? result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" loggedDate={date} onDone={finish} onCancel={startOver} />
           </View>
         )}
       </ScrollView>

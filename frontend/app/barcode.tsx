@@ -4,7 +4,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
-import { api, DbFood } from "@/src/api";
+import { api, DbFood, Meal } from "@/src/api";
 import { Button, Card, ErrorState, Field, Icon, ScreenHeader } from "@/src/ui";
 import { DbFoodSheet } from "@/src/food-components";
 import { ManualSheet } from "./search";
@@ -15,8 +15,8 @@ type Status = "idle" | "looking" | "found" | "notfound" | "error";
 export default function BarcodeScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
-  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
+  const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
   const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const [permission, requestPermission] = useCameraPermissions();
   const [status, setStatus] = useState<Status>("idle");
@@ -94,7 +94,7 @@ export default function BarcodeScreen() {
       </View>
 
       <DbFoodSheet food={status === "found" ? product : null} onClose={reset} onLogged={() => router.back()} source="barcode" loggedDate={date} />
-      <ManualSheet visible={manual} onClose={() => setManual(false)} onLogged={() => router.back()} loggedDate={date} />
+      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={mealParam} onLogged={() => router.back()} loggedDate={date} />
     </View>
   );
 }

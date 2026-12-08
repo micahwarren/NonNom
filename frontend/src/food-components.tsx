@@ -121,7 +121,7 @@ export function DbFoodSheet({ food, onClose, onLogged, source, loggedDate }: { f
     const item: FoodItemIn = {
       name: food!.name, brand: food!.brand, calories: calc(base!.calories), protein_g: calc(base!.protein_g), carbs_g: calc(base!.carbs_g), fat_g: calc(base!.fat_g),
       fiber_g: base!.fiber_g != null ? calc(base!.fiber_g) : null, sugar_g: base!.sugar_g != null ? calc(base!.sugar_g) : null, sodium_mg: base!.sodium_mg != null ? calc(base!.sodium_mg) : null,
-      serving_label: unit === "serving" ? food!.serving_label : "100 g", quantity: q, meal, source, data_source: "database", barcode: food!.barcode, provider: food!.provider, provider_id: food!.provider_id, logged_date: loggedDate,
+      serving_label: unit === "serving" ? food!.serving_label : "100 g", quantity: q, meal, source, data_source: food!.data_source ?? "database", barcode: food!.barcode, provider: food!.provider, provider_id: food!.provider_id, logged_date: loggedDate,
     };
     try {
       const r = await api.logFood(item);

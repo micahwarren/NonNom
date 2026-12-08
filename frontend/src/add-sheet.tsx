@@ -4,20 +4,22 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "./theme";
 import { Icon, IconName, Sheet, useToast } from "./ui";
-import { api } from "./api";
+import { api, Meal } from "./api";
 import { track } from "./analytics";
 
-// viewDate: the past day the Log tab is showing (YYYY-MM-DD), or null for today. While set, the sheet offers only the
-// food options and they log to that day.
-type Ctx = { open: () => void; close: () => void; setViewDate: (date: string | null) => void };
+// viewDate: the day the Log tab is showing (YYYY-MM-DD), or null for today. While set, everything added from the
+// sheet goes to that day. open({ meal }) preselects a meal (the "Add Food" button under a meal).
+type OpenOpts = { meal?: Meal };
+type Ctx = { open: (opts?: OpenOpts) => void; close: () => void; setViewDate: (date: string | null) => void };
 const AddSheetCtx = createContext<Ctx>({ open: () => {}, close: () => {}, setViewDate: () => {} });
-const PAST_DAY_KEYS = new Set(["photo", "barcode", "search", "describe", "saved"]);
+const FOOD_KEYS = new Set(["photo", "barcode", "search", "describe", "saved"]);
+const MEAL_LABEL: Record<Meal, string> = { breakfast: "breakfast", lunch: "lunch", dinner: "dinner", snacks: "snacks" };
 const dayLabel = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 
 const actions = (colors: ThemeColors): { key: string; title: string; sub: string; icon: IconName; route?: string; color: string }[] => [
   { key: "photo", title: "Take Food Photo", sub: "Buddy estimates the meal", icon: "camera", route: "/scan", color: colors.brandPrimary },
   { key: "barcode", title: "Scan Barcode", sub: "Packaged foods, no AI needed", icon: "barcode", route: "/barcode", color: colors.onSurface },
-  { key: "search", title: "Search Food", sub: "USDA + Open Food Facts", icon: "search", route: "/search", color: colors.protein },
+  { key: "search", title: "Search Food", sub: "Groceries, restaurants and brands", icon: "search", route: "/search", color: colors.protein },
   { key: "describe", title: "Describe Meal", sub: "Type or dictate what you ate", icon: "chatbubble-ellipses", route: "/describe", color: colors.carbs },
   { key: "water", title: "Add Water", sub: "A cup at a time · 250 mL per cup", icon: "water", color: colors.water },
   { key: "weight", title: "Log Weight", sub: "Track your trend", icon: "scale", route: "/weight", color: colors.fat },
@@ -32,14 +34,15 @@ export function AddSheetProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const toast = useToast();
   const [viewDate, setViewDate] = useState<string | null>(null);
-  const open = useCallback(() => { setWaterMode(false); setVisible(true); }, []);
+  const [meal, setMeal] = useState<Meal | null>(null);
+  const open = useCallback((opts?: OpenOpts) => { setWaterMode(false); setMeal(opts?.meal ?? null); setVisible(true); }, []);
   const close = useCallback(() => setVisible(false), []);
   const value = useMemo(() => ({ open, close, setViewDate }), [open, close]);
 
   async function addWater(ml: number) {
     close();
     try {
-      const r = await api.logWater(ml);
+      const r = await api.logWater(ml, viewDate ?? undefined);
       track("water_logged", { ml });
       toast.show(`Added ${ml} ml of water`, { icon: "water", actionTitle: "Undo", onAction: () => api.undoWater(r.id).catch(() => {}) });
     } catch (e: any) { toast.show(e.message ?? "Couldn't log water", { icon: "alert-circle" }); }
@@ -48,7 +51,7 @@ export function AddSheetProvider({ children }: { children: React.ReactNode }) {
   return (
     <AddSheetCtx.Provider value={value}>
       {children}
-      <Sheet visible={visible} onClose={close} title={waterMode ? "Add water" : viewDate ? `Add food to ${dayLabel(viewDate)}` : "What would you like to log?"} testID="add-log-sheet">
+      <Sheet visible={visible} onClose={close} title={waterMode ? "Add water" : meal ? `Add to ${MEAL_LABEL[meal]}${viewDate ? ` · ${dayLabel(viewDate)}` : ""}` : viewDate ? `Add to ${dayLabel(viewDate)}` : "What would you like to log?"} testID="add-log-sheet">
         {waterMode ? (
           <View style={styles.waterRow}>
             {[250, 500, 750].map(ml => (
@@ -60,9 +63,13 @@ export function AddSheetProvider({ children }: { children: React.ReactNode }) {
           </View>
         ) : (
           <View style={styles.grid}>
-            {actions(colors).filter(a => !viewDate || PAST_DAY_KEYS.has(a.key)).map(a => (
+            {actions(colors).filter(a => !meal || FOOD_KEYS.has(a.key)).map(a => (
               <Pressable key={a.key} testID={`add-${a.key}`} accessibilityRole="button" accessibilityLabel={a.title}
-                onPress={() => { if (a.key === "water") { setWaterMode(true); return; } close(); if (a.route) router.push((viewDate ? { pathname: a.route, params: { date: viewDate } } : a.route) as any); }}
+                onPress={() => { if (a.key === "water") { setWaterMode(true); return; } close(); if (!a.route) return;
+                  const params: Record<string, string> = {};
+                  if (viewDate) params.date = viewDate;
+                  if (meal && FOOD_KEYS.has(a.key)) params.meal = meal;
+                  router.push((Object.keys(params).length ? { pathname: a.route, params } : a.route) as any); }}
                 style={({ pressed }) => [styles.action, pressed && { backgroundColor: colors.surfaceTertiary }]}>
                 <View style={[styles.actionIcon, { backgroundColor: a.color + "1F" }]}><Icon name={a.icon} size={22} color={a.color} /></View>
                 <View style={{ flex: 1 }}>

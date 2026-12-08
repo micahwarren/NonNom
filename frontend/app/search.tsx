@@ -44,17 +44,17 @@ export default function SearchScreen() {
       <ScreenHeader title="Search Food" onBack={() => router.back()} close subtitle={addingTo(params.meal, params.date)} />
       <View style={styles.searchBox}>
         <Icon name="search" size={18} color={colors.muted} />
-        <TextInput ref={inputRef} value={q} onChangeText={onChange} placeholder="Chicken breast, banana, Greek yogurt…" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={() => q.trim().length >= 2 && search(q.trim())} testID="search-input" autoCorrect={false} />
+        <TextInput ref={inputRef} value={q} onChangeText={onChange} placeholder="Big Mac, chicken breast, Greek yogurt…" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={() => q.trim().length >= 2 && search(q.trim())} testID="search-input" autoCorrect={false} />
         {q.length > 0 && <Pressable onPress={() => { setQ(""); setResults(null); }} hitSlop={8}><Icon name="close-circle" size={18} color={colors.muted} /></Pressable>}
       </View>
 
-      {loading ? <LoadingState message="Searching USDA + Open Food Facts…" rows={4} /> : err ? (
+      {loading ? <LoadingState message="Searching foods and restaurants…" rows={4} /> : err ? (
         <ErrorState message={err} onRetry={() => search(q.trim())} secondaryTitle="Enter manually" onSecondary={() => setManual(true)} title="Search unavailable" />
       ) : results ? (
         <FlatList
           data={results} keyExtractor={(i, idx) => `${i.provider}-${i.provider_id}-${idx}`} contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState icon="search-outline" title="No matches" message="Try a simpler name, or add it manually." ctaTitle="Enter manually" onCta={() => setManual(true)} compact />}
-          ListHeaderComponent={results.length ? <Text style={styles.hint}>{results.length} results · database values</Text> : null}
+          ListHeaderComponent={results.length ? <Text style={styles.hint}>{results.length} results</Text> : null}
           renderItem={({ item, index }) => (
             <Pressable testID={`search-result-${index}`} onPress={() => setSelected(item)} style={({ pressed }) => [styles.result, pressed && { backgroundColor: colors.surfaceSecondary }]} accessibilityRole="button">
               <View style={{ flex: 1, gap: 2 }}>
@@ -64,7 +64,7 @@ export default function SearchScreen() {
               </View>
               <View style={{ alignItems: "flex-end", gap: 4 }}>
                 <Text style={styles.kcal}>{item.per_serving.calories} <Text style={styles.kcalU}>kcal</Text></Text>
-                <Text style={styles.provider}>{item.provider === "usda" ? "USDA" : "Open Food Facts"}</Text>
+                <Text style={styles.provider}>{item.provider === "nom_ai" ? "Nom estimate" : item.provider === "usda" ? "USDA" : "Open Food Facts"}</Text>
               </View>
             </Pressable>
           )}
@@ -73,7 +73,7 @@ export default function SearchScreen() {
         <FlatList
           data={recent} keyExtractor={i => i.id} contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled"
           ListHeaderComponent={<View style={styles.recentHead}><Text style={styles.sectionTitle}>{recent.length ? "Recent foods" : "Start typing to search"}</Text><Pressable onPress={() => setManual(true)} testID="manual-entry-link"><Text style={styles.link}>Enter manually</Text></Pressable></View>}
-          ListEmptyComponent={<EmptyState icon="time-outline" title="Search 1M+ foods" message="Generic foods come from USDA; packaged foods from Open Food Facts. Recently logged foods will appear here for one-tap re-logging." compact />}
+          ListEmptyComponent={<EmptyState icon="time-outline" title="Search any food" message="Groceries, restaurant meals and packaged foods. Foods you log will show up here so you can add them again in one tap." compact />}
           renderItem={({ item }) => (
             <Pressable testID={`recent-${item.id}`} onPress={() => relog(item)} style={({ pressed }) => [styles.result, pressed && { backgroundColor: colors.surfaceSecondary }]} accessibilityRole="button" accessibilityLabel={`Log ${item.name} again`}>
               <View style={{ flex: 1, gap: 2 }}>
@@ -93,7 +93,7 @@ export default function SearchScreen() {
   );
 }
 
-// "Adding to lunch · Sun, Dec 7": the date part appears only for a past day.
+// "Adding to lunch · Sun, Dec 7": the date part appears only for a day other than today.
 export function addingTo(meal?: string, date?: string) {
   const day = date ? new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : null;
   if (meal && day) return `Adding to ${meal} · ${day}`;

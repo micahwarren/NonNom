@@ -62,6 +62,17 @@ test("weight: back-dated log at local noon, profile weight updated; exercise", a
   assert.equal(r.status, 201);
   assert.deepEqual(Object.keys(r.data).slice(0, 4), ["id", "activity", "duration_min", "calories_burned"]);
   assert.equal(r.data.buddy_reaction.kind, "exercise");
+
+  // Water and exercise can go on another day too (tomorrow here), at local noon.
+  const tomorrow = addDays(localToday(tz), 1);
+  r = await call("POST", "/exercise", { token, tz, body: { activity: "Walk", duration_min: 20, calories_burned: 80, logged_date: tomorrow } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.logged_at, `${tomorrow}T17:00:00+00:00`);
+  r = await call("POST", "/water", { token, tz, body: { amount_ml: 250, logged_date: tomorrow } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.logged_at, `${tomorrow}T17:00:00+00:00`);
+  r = await call("POST", "/water", { token, body: { amount_ml: 250, logged_date: "nope" } });
+  assert.deepEqual([r.status, r.data.detail], [400, "Invalid date"]);
 });
 
 test("summaries, progress and weekly report", async () => {

@@ -175,7 +175,6 @@ export default function Onboarding() {
             <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>{DIETS.map(d => <Chip key={d} label={d} selected={diet === d} onPress={() => setDiet(d)} testID={`diet-${d}`} />)}</View>
             <Text style={styles.label}>Allergies (optional)</Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>{ALLERGIES.map(a => <Chip key={a} label={a} selected={allergies.includes(a)} onPress={() => setAllergies(x => x.includes(a) ? x.filter(y => y !== a) : [...x, a])} />)}</View>
-            <Text style={styles.optSub}>Used to filter "What should I eat?" suggestions.</Text>
           </>
         )}
         {step === "plan" && plan && (

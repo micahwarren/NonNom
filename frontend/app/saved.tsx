@@ -5,21 +5,20 @@ import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
 import { api, Meal, SavedMeal } from "@/src/api";
 import { Button, Card, EmptyState, ErrorState, MealPicker, ScreenHeader, Sheet, Skeleton, useToast } from "@/src/ui";
 import { MacroLine, SourceTag } from "@/src/food-components";
-import { RecipeBody } from "./feed-me";
 import { track } from "@/src/analytics";
 
 export default function SavedMeals() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
-  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
+  const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
   const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const toast = useToast();
   const [items, setItems] = useState<SavedMeal[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<SavedMeal | null>(null);
   const [logging, setLogging] = useState<SavedMeal | null>(null);
-  const [meal, setMeal] = useState<Meal>("lunch");
+  const [meal, setMeal] = useState<Meal>(mealParam ?? "lunch");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => { setErr(null); try { setItems((await api.savedMeals()).items); } catch (e: any) { setErr(e.message); } }, []);
@@ -41,7 +40,7 @@ export default function SavedMeals() {
       {err ? <ErrorState message={err} onRetry={load} /> : items === null ? (
         <View style={{ padding: spacing.lg, gap: spacing.md }}>{[0, 1, 2].map(i => <Skeleton key={i} height={96} />)}</View>
       ) : items.length === 0 ? (
-        <EmptyState icon="bookmark-outline" title="No saved meals yet" message="Save a suggestion from “What should I eat?” and re-log it here with one tap." ctaTitle="Get a suggestion" onCta={() => router.push("/feed-me")} />
+        <EmptyState icon="bookmark-outline" title="No saved meals yet" message="Meals you save show up here, ready to log again in one tap." />
       ) : (
         <FlatList data={items} keyExtractor={i => i.id} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }} renderItem={({ item, index }) => (
           <Card style={{ gap: spacing.sm }} testID={`saved-${index}`}>
@@ -54,7 +53,7 @@ export default function SavedMeals() {
             </View>
             <MacroLine p={item.protein_g} c={item.carbs_g} f={item.fat_g} />
             <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-              <Button title="Log now" size="sm" onPress={() => logNow(item)} loading={busy} style={{ flex: 1 }} testID={`saved-log-${index}`} />
+              <Button title="Log now" size="sm" onPress={() => logNow(item, mealParam)} loading={busy} style={{ flex: 1 }} testID={`saved-log-${index}`} />
               <Button title="Pick meal" size="sm" variant="secondary" onPress={() => setLogging(item)} />
               <Button title="" icon="book-outline" size="sm" variant="ghost" onPress={() => setOpen(item)} accessibilityLabel="View recipe" />
             </View>
@@ -75,10 +74,39 @@ export default function SavedMeals() {
   );
 }
 
+// Ingredients and steps for a saved meal.
+function RecipeBody({ s }: { s: SavedMeal | null }) {
+  const { styles } = useThemeStyles(createStyles);
+  if (!s) return null;
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {!!s.ingredients?.length && (
+        <View style={{ gap: 6 }}>
+          <Text style={styles.secLabel}>Ingredients{s.servings && s.servings > 1 ? ` · ${s.servings} servings` : ""}</Text>
+          {s.ingredients.map((g, i) => (
+            <View key={i} style={styles.ingRow}><Text style={styles.ingAmount}>{g.amount}</Text><Text style={styles.ingItem}>{g.item}</Text></View>
+          ))}
+        </View>
+      )}
+      {!!s.recipe?.length && <Text style={[styles.secLabel, { marginTop: 4 }]}>Steps</Text>}
+      {(s.recipe ?? []).map((step, i) => <View key={i} style={styles.step}><Text style={styles.stepNum}>{i + 1}</Text><Text style={styles.stepText}>{step}</Text></View>)}
+      <Text style={styles.note}>Estimated {s.calories} kcal · P {Math.round(s.protein_g)}g · C {Math.round(s.carbs_g)}g · F {Math.round(s.fat_g)}g per serving</Text>
+    </View>
+  );
+}
+
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   name: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface },
   desc: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
   cal: { fontSize: fontSize.xl, fontWeight: "800", color: colors.onSurface },
   kcal: { fontSize: fontSize.xs, color: colors.muted, fontWeight: "600" },
   meta: { fontSize: fontSize.xs, color: colors.muted, fontWeight: "600" },
+  secLabel: { fontSize: fontSize.xs, fontWeight: "800", color: colors.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
+  ingRow: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" },
+  ingAmount: { width: 120, fontSize: fontSize.sm, fontWeight: "800", color: colors.onSurface },
+  ingItem: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+  note: { fontSize: fontSize.xs, color: colors.muted, textAlign: "center" },
+  step: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", paddingVertical: 6 },
+  stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surfaceTertiary, textAlign: "center", lineHeight: 24, fontWeight: "800", fontSize: fontSize.xs, color: colors.onSurface },
+  stepText: { flex: 1, fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 20 },
 });

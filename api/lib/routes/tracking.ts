@@ -24,9 +24,11 @@ const isObj = (x: unknown): x is Row => typeof x === "object" && x !== null && !
 // --- water -------------------------------------------------------------------
 post("/water", async ({ user, body, tz }) => {
   const u = await user();
-  const amount = v.num(await body(), "amount_ml", { int: true, min: 50, max: 2000 });
+  const b = await body();
+  const amount = v.num(b, "amount_ml", { int: true, min: 50, max: 2000 });
+  const loggedDate = v.optStr(b, "logged_date") ?? null; // the day being viewed (YYYY-MM-DD)
   return reactToLog("water", u, tz, async () => {
-    const now = nowUtc();
+    const now = loggedDate ? loggedAtFor(loggedDate, tz) : nowUtc();
     const id = newId(now);
     await sql()`insert into water_logs (id, user_id, amount_ml, logged_at) values (${id}, ${u.id}, ${amount}, ${now})`;
     const unlocked = await checkAchievements(u, tz);
@@ -88,8 +90,9 @@ post("/exercise", async ({ user, body, tz }) => {
     duration_min: v.num(b, "duration_min", { int: true, min: 1, max: 600 }),
     calories_burned: v.num(b, "calories_burned", { int: true, min: 0, max: 5000 }),
   };
+  const loggedDate = v.optStr(b, "logged_date") ?? null;
   return reactToLog("exercise", u, tz, async () => {
-    const now = nowUtc();
+    const now = loggedDate ? loggedAtFor(loggedDate, tz) : nowUtc();
     const id = newId(now);
     await sql()`insert into exercise_logs (id, user_id, activity, duration_min, calories_burned, logged_at)
       values (${id}, ${u.id}, ${fields.activity}, ${fields.duration_min}, ${fields.calories_burned}, ${now})`;

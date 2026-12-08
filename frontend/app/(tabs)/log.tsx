@@ -4,23 +4,23 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, spacing } from "@/src/theme";
 import { api, FoodDay, FoodEntry, Meal } from "@/src/api";
-import { Card, EmptyState, ErrorState, Icon, IconButton, LoadingState, MEALS } from "@/src/ui";
+import { Card, ErrorState, Icon, IconButton, LoadingState, MEALS } from "@/src/ui";
 import { EditFoodSheet, FoodRow } from "@/src/food-components";
-import { dayName, todayISO } from "@/src/units";
+import { addDaysISO, dayName, todayISO } from "@/src/units";
 import { useAddSheet } from "@/src/add-sheet";
 import { MoodCheckinCard } from "@/src/mood-checkin";
-import { useAuth } from "@/src/auth-context";
 
 export default function LogScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { open: openAddSheet, setViewDate } = useAddSheet();
-  const { user } = useAuth();
-  const nomName = user?.nom_name ?? "Nom";
   const params = useLocalSearchParams<{ date?: string }>();
   const date = params.date ?? todayISO();
   const isToday = date === todayISO();
+  const tomorrow = addDaysISO(todayISO(), 1);
+  const canGoForward = date < tomorrow; // food can be planned up to tomorrow
+  const goDay = (d: string) => router.setParams({ date: d === todayISO() ? undefined : d } as any);
   const [day, setDay] = useState<FoodDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -32,20 +32,24 @@ export default function LogScreen() {
     try { setDay(await api.foodDay(isToday ? undefined : date)); } catch (e: any) { setErr(e.message); }
   }, [date, isToday]);
   useFocusEffect(useCallback(() => { load().finally(() => setLoading(false)); }, [load]));
-  // While a past day is on screen, the + button adds to that day.
+  // While another day is on screen, the + button adds to that day.
   useFocusEffect(useCallback(() => { setViewDate(isToday ? null : date); return () => setViewDate(null); }, [date, isToday, setViewDate]));
 
-  const goAdd = (meal: Meal) => router.push({ pathname: "/search", params: isToday ? { meal } : { meal, date } } as any);
+  // "Add Food" under a meal opens every way to add food, preset to that meal and the day on screen.
+  const goAdd = (meal: Meal) => openAddSheet({ meal });
   const totals = day?.totals;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.md }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brandPrimary} />} testID="log-scroll">
         <View style={styles.headerRow}>
-          {!isToday && <IconButton name="chevron-back" onPress={() => router.back()} label="Back" />}
-          <View style={{ flex: 1 }}>
+          <IconButton name="chevron-back" onPress={() => goDay(addDaysISO(date, -1))} label="Previous day" testID="log-prev-day" />
+          <Pressable style={{ flex: 1, alignItems: "center" }} onPress={() => !isToday && goDay(todayISO())} accessibilityRole="button" accessibilityLabel={isToday ? "Today" : "Go to today"} testID="log-day-title">
             <Text style={styles.title}>{isToday ? "Today's Log" : `${dayName(date)}'s Log`}</Text>
-            <Text style={styles.sub}>{new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</Text>
+            <Text style={styles.sub}>{new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}{isToday ? "" : " · Tap for today"}</Text>
+          </Pressable>
+          <View style={!canGoForward ? { opacity: 0.25 } : undefined} pointerEvents={canGoForward ? "auto" : "none"}>
+            <IconButton name="chevron-forward" onPress={() => goDay(addDaysISO(date, 1))} label="Next day" testID="log-next-day" />
           </View>
         </View>
 
@@ -61,9 +65,6 @@ export default function LogScreen() {
 
         {loading ? <LoadingState rows={3} /> : err ? <ErrorState message={err} onRetry={load} /> : (
           <>
-            {day && day.count === 0 && (
-              <EmptyState icon="restaurant-outline" title="Nothing logged yet" message={isToday ? `Log your first meal and ${nomName} will start tracking your day.` : "No entries were logged on this day."} ctaTitle={isToday ? "Log your first meal" : undefined} onCta={openAddSheet} ctaTestID="log-first-meal" compact />
-            )}
             {MEALS.map(m => {
               const items = day?.meals[m.value] ?? [];
               const kcal = items.reduce((a, i) => a + i.calories, 0);

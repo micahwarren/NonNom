@@ -22,10 +22,16 @@ export function greeting(name?: string) {
   return first ? `${g}, ${first}` : g;
 }
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// Shift a YYYY-MM-DD date by whole days (local calendar).
+export function addDaysISO(iso: string, n: number) {
+  const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 export function dayName(iso: string) {
   const d = new Date(iso + "T12:00:00");
   const t = new Date(); const today = todayISO();
   if (iso === today) return "Today";
+  if (iso === addDaysISO(today, 1)) return "Tomorrow";
   t.setDate(t.getDate() - 1);
   if (iso === `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`) return "Yesterday";
   return d.toLocaleDateString(undefined, { weekday: "long" });

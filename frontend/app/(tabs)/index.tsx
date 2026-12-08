@@ -167,15 +167,6 @@ export default function Home() {
           </Pressable>
         </Card>
 
-        {/* Actions */}
-        <Pressable testID="feed-me-cta" onPress={() => router.push("/feed-me")} style={({ pressed }) => [styles.feedMe, pressed && { opacity: 0.9 }]} accessibilityRole="button">
-          <View style={styles.feedIcon}><Icon name="sparkles" size={20} color={colors.onSurfaceInverse} /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.feedTitle}>What should I eat?</Text>
-            <Text style={styles.feedSub}>Ideas that fit what you have left today</Text>
-          </View>
-          <Icon name="chevron-forward" size={18} color={colors.onSurfaceInverse} />
-        </Pressable>
       </ScrollView>
       {summary && user && <WidgetSync nom={nom} summary={summary} user={user} />}
 
@@ -234,10 +225,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   waterVal: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface, marginBottom: 6 },
   waterBtn: { height: 44, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.water + "18", alignItems: "center", justifyContent: "center" },
   waterBtnText: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.sm },
-  feedMe: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceInverse, borderRadius: radius.lg, padding: spacing.lg },
-  feedIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
-  feedTitle: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurfaceInverse },
-  feedSub: { fontSize: fontSize.xs, color: colors.onSurfaceInverse, opacity: 0.75, marginTop: 2 },
   infoText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22 },
   freezeRow: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start", marginTop: spacing.md, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface },
   freezeTitle: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.sm, marginBottom: 2 },

@@ -13,8 +13,8 @@ const EXAMPLES = ["Two eggs, three strips of bacon, toast with butter", "Chicken
 export default function DescribeScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>(); // set when adding to a past day
-  const withDate = (pathname: string) => (date ? { pathname, params: { date } } : pathname) as any;
+  const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
+  const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
   const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
   const { isPremium } = useAuth();
   const [text, setText] = useState("");
@@ -59,7 +59,7 @@ export default function DescribeScreen() {
         ) : (
           <>
             <Text style={styles.found}>We found {result.items.length} item{result.items.length === 1 ? "" : "s"}</Text>
-            <ConfirmItems items={result.items} meal={result.meal} source="describe" loggedDate={date} onDone={finish} onCancel={() => setResult(null)} />
+            <ConfirmItems items={result.items} meal={mealParam ?? result.meal} source="describe" loggedDate={date} onDone={finish} onCancel={() => setResult(null)} />
           </>
         )}
       </ScrollView>
