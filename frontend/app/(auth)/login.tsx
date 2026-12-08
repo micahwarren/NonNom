@@ -3,16 +3,18 @@ import {
   View, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform,
   ScrollView, ActivityIndicator,
 } from "react-native";
-import { Link, useLocalSearchParams } from "expo-router";
+import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth-context";
 import { useThemeStyles, ThemeColors, spacing, radius } from "@/src/theme";
 import { BuddyAvatar } from "@/src/buddy";
+import { AUTH_REDIRECT, supabase } from "@/src/supabase";
 
 export default function Login() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { signIn } = useAuth();
+  const router = useRouter();
   const { notice } = useLocalSearchParams<{ notice?: string }>();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,7 +24,17 @@ export default function Login() {
   async function submit() {
     setErr(null); setBusy(true);
     try { await signIn(email.trim(), password); }
-    catch (e: any) { setErr(e.message ?? "Login failed"); }
+    catch (e: any) {
+      const message: string = e.message ?? "Login failed";
+      if (/confirm your email/i.test(message)) {
+        // Signed up but never entered the code: send a fresh one and go straight to the code screen.
+        const address = email.trim();
+        await supabase().auth.resend({ type: "signup", email: address, options: { emailRedirectTo: AUTH_REDIRECT } }).catch(() => {});
+        router.push({ pathname: "/(auth)/check-email", params: { email: address, kind: "signup" } } as any);
+        return;
+      }
+      setErr(message);
+    }
     finally { setBusy(false); }
   }
 

@@ -25,9 +25,10 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
    - Turn on Confirm email.
    - Set the minimum password length to 8.
 4. Go to **Authentication → URL Configuration**:
-   - Site URL: `nomnom://auth/callback`
+   - Site URL: `https://nomappsllc.com` (a real web page, so a stray link never lands on an error page)
    - Redirect URLs: add `nomnom://auth/callback` and `nomnom://auth/callback?next=reset`
-5. Go to **Authentication → Emails → Templates**. Paste each template from `supabase/email-templates/`. The subject line is in the comment at the top of each file.
+5. Go to **Authentication → Emails → Templates**. Paste each template from `supabase/email-templates/` (Confirm signup, Reset password). The subject line is in the comment at the top of each file.
+   - These emails contain a **6-digit code** that the user types into the app, so they work even when the email is opened on a computer. Under **Authentication → Sign In / Providers → Email**, check that the email OTP length is **6**.
 6. Set up emails through Resend, replacing SendGrid. Supabase's built-in sender is limited to a few emails an hour.
    1. Create an account at resend.com and add your domain. Then add the DNS records Resend shows you.
    2. Create an API key in Resend.

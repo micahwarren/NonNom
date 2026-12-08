@@ -21,14 +21,14 @@ export default function ForgotPassword() {
       const { error } = await supabase().auth.resetPasswordForEmail(address, { redirectTo: `${AUTH_REDIRECT}?next=reset` });
       if (error) throw error;
       router.replace({ pathname: "/(auth)/check-email", params: { email: address, kind: "reset" } } as any);
-    } catch (e) { setErr(authMessage(e, "Couldn't send the reset email.")); }
+    } catch (e) { setErr(authMessage(e, "Couldn't send the code.")); }
     finally { setBusy(false); }
   }
 
   return (
     <AuthScreen buddy="neutral">
       <Text style={styles.title}>Forgot password?</Text>
-      <Text style={styles.subtitle}>We'll email you a link to choose a new one. Open it on this phone.</Text>
+      <Text style={styles.subtitle}>We'll email you a 6-digit code to choose a new one.</Text>
       <View style={styles.field}>
         <Text style={styles.label}>Email</Text>
         <TextInput testID="forgot-email-input" value={email} onChangeText={setEmail} style={styles.input}
@@ -36,7 +36,7 @@ export default function ForgotPassword() {
       </View>
       {err && <Text style={styles.err} accessibilityRole="alert">{err}</Text>}
       <Pressable testID="forgot-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
-        {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Send reset link</Text>}
+        {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Send code</Text>}
       </Pressable>
       <Pressable onPress={() => router.replace("/(auth)/login")}><Text style={styles.link}>Back to log in</Text></Pressable>
     </AuthScreen>

@@ -79,7 +79,7 @@ export function authMessage(error: unknown, fallback = "Something went wrong. Pl
   const e = error as { message?: string; code?: string; status?: number };
   const code = e?.code ?? "";
   if (code === "invalid_credentials" || /invalid login credentials/i.test(e?.message ?? "")) return "Invalid email or password";
-  if (code === "email_not_confirmed") return "Please confirm your email first. Check your inbox for the link.";
+  if (code === "email_not_confirmed") return "Please confirm your email first. Check your inbox for the code.";
   if (code === "user_already_exists" || /already registered/i.test(e?.message ?? "")) return "An account with this email already exists";
   if (code === "weak_password") return e?.message || "Please choose a stronger password.";
   if (code === "over_email_send_rate_limit" || e?.status === 429) return "Too many attempts. Please wait a minute and try again.";

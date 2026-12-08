@@ -1,4 +1,5 @@
-// Reached from a password-reset email (via auth/callback, which signs in with a short-lived recovery session).
+// Reached after entering the code from a password-reset email (or via auth/callback for a link); both sign in
+// with a short-lived recovery session.
 // After saving, every session is signed out (Buildly does the same) and the user logs in with the new password.
 import React, { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
@@ -22,7 +23,7 @@ export default function ResetPassword() {
     setErr(null); setBusy(true);
     try {
       const { data } = await supabase().auth.getSession();
-      if (!data.session) throw new Error("This reset link has expired. Request a new one.");
+      if (!data.session) throw new Error("Your reset session has expired. Request a new code.");
       const { error } = await supabase().auth.updateUser({ password });
       if (error) throw error;
       await supabase().auth.signOut({ scope: "global" }).catch(() => supabase().auth.signOut({ scope: "local" }));
@@ -58,7 +59,7 @@ export default function ResetPassword() {
       <Pressable testID="reset-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
         {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Save password</Text>}
       </Pressable>
-      <Pressable onPress={() => router.replace("/(auth)/forgot-password")}><Text style={styles.link}>Request a new link</Text></Pressable>
+      <Pressable onPress={() => router.replace("/(auth)/forgot-password")}><Text style={styles.link}>Request a new code</Text></Pressable>
     </AuthScreen>
   );
 }
