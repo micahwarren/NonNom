@@ -16,7 +16,9 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ"
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
+        "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
+        "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY": "goog_cxyDpKumGMCYIFgLJzyzXqCMbdT"
       }
     },
     "ios-simulator": {
@@ -28,7 +30,9 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ"
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
+        "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
+        "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY": "goog_cxyDpKumGMCYIFgLJzyzXqCMbdT"
       }
     },
     "preview": {
@@ -40,7 +44,9 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ"
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
+        "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
+        "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY": "goog_cxyDpKumGMCYIFgLJzyzXqCMbdT"
       }
     },
     "testflight": {
@@ -54,7 +60,9 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ"
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
+        "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
+        "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY": "goog_cxyDpKumGMCYIFgLJzyzXqCMbdT"
       }
     }
   },

@@ -12,14 +12,13 @@ export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "pro"; // from setup: entitleme
 export const rcEnabled = Platform.OS !== "web" || __DEV__; // web preview uses the Test Store
 export const rcSimulated = Platform.OS === "web" || __DEV__; // Test Store — label purchases as simulated
 
-function getRevenueCatApiKey() {
-  if (!REVENUECAT_TEST_API_KEY || !REVENUECAT_IOS_API_KEY || !REVENUECAT_ANDROID_API_KEY) {
-    throw new Error("RevenueCat public API keys not found — run the Setup section first");
-  }
-  if (Platform.OS === "web" || __DEV__) return REVENUECAT_TEST_API_KEY;
-  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
-  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
-  return REVENUECAT_TEST_API_KEY;
+// Release builds use the store key for their platform. Dev and web use the Test Store key when one is set;
+// a dev build on a device falls back to the store key (sandbox purchases).
+function getRevenueCatApiKey(): string {
+  const storeKey = Platform.OS === "ios" ? REVENUECAT_IOS_API_KEY : Platform.OS === "android" ? REVENUECAT_ANDROID_API_KEY : undefined;
+  const key = Platform.OS === "web" || __DEV__ ? REVENUECAT_TEST_API_KEY || storeKey : storeKey;
+  if (!key) throw new Error(`RevenueCat public API key for ${Platform.OS} not found (see frontend/env.example)`);
+  return key;
 }
 
 export function initializeRevenueCat() {
