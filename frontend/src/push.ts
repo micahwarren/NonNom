@@ -58,3 +58,8 @@ export async function unregisterPush() {
 export async function pushRegistered() {
   return (await AsyncStorage.getItem(PUSH_REGISTERED_KEY)) === "1";
 }
+
+/** Sign-out: forget that this device was push-registered for the previous account (the next sign-in re-registers). */
+export async function clearPushState() {
+  await AsyncStorage.removeItem(PUSH_REGISTERED_KEY);
+}

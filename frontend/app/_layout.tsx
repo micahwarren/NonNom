@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useRouter, useSegments, useGlobalSearchParams } from "expo-router";
-import { LogBox, Platform, View } from "react-native";
+import { LogBox, Platform, StyleSheet, View } from "react-native";
+import Animated, { FadeOut } from "react-native-reanimated";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -13,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
 import { AuthProvider, useAuth } from "@/src/auth-context";
-import { initializeRevenueCat, SubscriptionProvider } from "@/src/revenuecat";
+import { SubscriptionProvider } from "@/src/revenuecat";
 import { Button, ToastProvider } from "@/src/ui";
 import { BuddyAvatar } from "@/src/buddy";
 import { Text } from "react-native";
@@ -22,6 +23,8 @@ import { initializeTheme, useTheme } from "@/src/theme";
 import { BuddyReactionProvider } from "@/src/buddy-reaction-context";
 import { PushNudge } from "@/src/push-nudge";
 import { UpdateGate } from "@/src/update-gate";
+import { AchievementCelebration } from "@/src/achievement-celebration";
+import { LaunchMoment, useReduceMotion } from "@/src/launch-ui";
 
 // Push notifications. Foreground display + Android channel MUST be configured at module scope so
 // they exist before the first notification arrives. Guarded: none of these APIs exist on web.
@@ -38,17 +41,15 @@ if (Platform.OS === "android") {
 // bundling alone cannot verify an Expo Go launch on a physical device.
 LogBox.ignoreAllLogs(false);
 
-try {
-  initializeRevenueCat();
-} catch (err) {
-  console.warn("RevenueCat unavailable:", err);
-}
+// RevenueCat is configured lazily with the signed-in account's permanent id (see bindRevenueCatIdentity) — never at
+// launch without an App User ID, which would create an anonymous customer.
 
 function RouterGate() {
   const { colors } = useTheme();
   const { user, loading, offline, retry } = useAuth();
   const [retrying, setRetrying] = useState(false);
   const pendingUrl = useRef<string | null>(null);
+  const reduceMotion = useReduceMotion();
   const segments = useSegments();
   const { edit } = useGlobalSearchParams<{ edit?: string }>();
   const router = useRouter();
@@ -92,8 +93,7 @@ function RouterGate() {
     return () => { tapSub.remove(); };
   }, []);
 
-  if (loading) return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
-  if (offline && !user) return (
+  if (offline && !user && !loading) return (
     <View style={{ flex: 1, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: 32, gap: 12 }} testID="offline-screen">
       <BuddyAvatar state="tired" size={120} />
       <Text style={{ fontSize: 22, fontWeight: "800", color: colors.onSurface, textAlign: "center" }}>Can't connect</Text>
@@ -101,16 +101,27 @@ function RouterGate() {
       <Button title="Try again" loading={retrying} onPress={async () => { setRetrying(true); await retry(); setRetrying(false); }} style={{ alignSelf: "stretch", marginTop: 8 }} testID="offline-retry" />
     </View>
   );
+  // Intro → app: the Stack mounts underneath while the intro fades out over it (no hard cut). Skipped under reduced motion.
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }}>
-      <Stack.Screen name="paywall" options={{ presentation: "modal" }} />
-      <Stack.Screen name="scan" options={{ presentation: "modal" }} />
-      <Stack.Screen name="barcode" options={{ presentation: "modal" }} />
-      <Stack.Screen name="describe" options={{ presentation: "modal" }} />
-      <Stack.Screen name="search" options={{ presentation: "modal" }} />
-      <Stack.Screen name="weight" options={{ presentation: "modal" }} />
-      <Stack.Screen name="exercise" options={{ presentation: "modal" }} />
-    </Stack>
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      {!loading && (
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }}>
+          <Stack.Screen name="paywall" options={{ presentation: "modal" }} />
+          <Stack.Screen name="scan" options={{ presentation: "modal" }} />
+          <Stack.Screen name="barcode" options={{ presentation: "modal" }} />
+          <Stack.Screen name="describe" options={{ presentation: "modal" }} />
+          <Stack.Screen name="search" options={{ presentation: "modal" }} />
+          <Stack.Screen name="meal" options={{ presentation: "modal" }} />
+          <Stack.Screen name="weight" options={{ presentation: "modal" }} />
+          <Stack.Screen name="exercise" options={{ presentation: "modal" }} />
+        </Stack>
+      )}
+      {loading && (
+        <Animated.View pointerEvents="none" exiting={reduceMotion ? undefined : FadeOut.duration(340)} style={StyleSheet.absoluteFill}>
+          <LaunchMoment />
+        </Animated.View>
+      )}
+    </View>
   );
 }
 
@@ -134,6 +145,7 @@ export default function RootLayout() {
                       <UpdateGate>
                         <RouterGate />
                         <PushNudge />
+                        <AchievementCelebration />
                       </UpdateGate>
                     </AddSheetProvider>
                     </BuddyReactionProvider>

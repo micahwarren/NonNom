@@ -2,7 +2,7 @@
 
 Both are OFF unless configured:
 - MIGRATION_EXPORT_TOKEN (long random string): enables /api/admin/export/*. Every call needs
-  `Authorization: Bearer <token>`. Used by scripts/import_from_export.py, which runs on your machine.
+  `Authorization: Bearer <token>`. Used by api/scripts/import-emergent.ts, which runs on your machine.
 - MAINTENANCE_MODE=true: every write request (anything but GET/HEAD/OPTIONS) gets a friendly 503, so nothing changes
   while the final copy runs. Export endpoints keep working.
 
@@ -17,7 +17,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from core import db, emergent_get_object_sync, get_object_sync, STORAGE_PROVIDER
+from core import db, get_object_sync
 
 router = APIRouter(prefix="/admin/export")
 MAX_PAGE = 1000
@@ -79,7 +79,7 @@ async def photo(path: str, authorization: str | None = Header(default=None)):
     _check(authorization)
     if ".." in path or not path.startswith(os.environ.get("APP_NAME", "nomnom") + "/"):
         raise HTTPException(400, "Bad path")
-    getter = emergent_get_object_sync if STORAGE_PROVIDER == "emergent" else get_object_sync
+    getter = get_object_sync
     try:
         content, ctype = await run_in_threadpool(getter, path)
     except Exception:

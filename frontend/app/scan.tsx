@@ -3,7 +3,7 @@ import { Image, Linking, ScrollView, StyleSheet, Text, View } from "react-native
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
+import { useThemeStyles, ThemeColors, fontSize, radius, shadow, spacing } from "@/src/theme";
 import { AiItem, api, Meal } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { BuddyAvatar } from "@/src/buddy";
@@ -11,24 +11,26 @@ import { Button, Card, EmptyState, ErrorState, Icon, PremiumBadge, ScreenHeader,
 import { ConfirmItems } from "@/src/food-components";
 import { addingTo } from "./search";
 import { track } from "@/src/analytics";
+import { AiLogsMeter } from "@/src/ai-meter";
+import { NomRow, nomMood } from "@/src/launch-ui";
 
 export default function Scan() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
   const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
   const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
-  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
+  const finish = () => (date ? router.back() : router.dismissTo("/(tabs)/log"));
   const { user, isPremium } = useAuth();
   const nomName = user?.nom_name || "Nom";
   const toast = useToast();
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [result, setResult] = useState<{ scan_id: string; items: AiItem[]; meal: Meal; image_path: string | null; confidence: string } | null>(null);
+  const [result, setResult] = useState<{ scan_id: string; title: string; items: AiItem[]; meal: Meal; image_path: string | null; confidence: string } | null>(null);
   const [error, setError] = useState<{ msg: string; status: number } | null>(null);
   const [usage, setUsage] = useState<{ used: number; limit: number | null } | null>(null);
   const [permDenied, setPermDenied] = useState(false);
 
-  useEffect(() => { api.usage().then(u => setUsage(u.meal_photo_scan)).catch(() => {}); }, [result, isPremium]);
+  useEffect(() => { api.usage().then(u => setUsage(u.ai_log ?? u.meal_photo_scan)).catch(() => {}); }, [result, isPremium]);
   useEffect(() => { if (isPremium) setError(previous => previous?.status === 402 ? null : previous); }, [isPremium]);
 
   async function pickImage(source: "camera" | "library") {
@@ -47,7 +49,7 @@ export default function Scan() {
       if (!base64) { setError({ msg: "That photo couldn't be opened. Try another one.", status: 0 }); return; }
       const r = await api.analyzePhoto(base64);
       track("ai_scan_completed", { items: r.items.length });
-      setResult({ scan_id: r.scan_id, items: r.items, meal: r.suggested_meal, image_path: r.image_path, confidence: r.confidence });
+      setResult({ scan_id: r.scan_id, title: r.title, items: r.items, meal: r.suggested_meal, image_path: r.image_path, confidence: r.confidence });
     } catch (e: any) { setError({ msg: e.message ?? "Try a clearer, closer photo, or add it another way.", status: e.status ?? 0 }); } finally { setAnalyzing(false); }
   }
 
@@ -59,30 +61,32 @@ export default function Scan() {
     toast.show(isPremium ? "Scan discarded" : "Free scan returned", { icon: "refresh" });
   }
 
+  // Nom's cosmetic commentary on the current moment.
+  const nom = error ? nomMood("sad", "slow_idle") : analyzing ? nomMood("energetic", "bounce", ["sparkles"]) : result ? nomMood("joyful", "celebrate") : nomMood("hungry", "idle", ["food_cue"]);
+  const line = error ? "That one stumped me. Want to try another angle?" : analyzing ? "Ooh, let me look… guessing portions now." : result ? `Here's what I spotted — tweak anything, then log it.` : "Show me your plate! I'll guess, you confirm.";
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Scan Meal" onBack={() => router.back()} close subtitle={addingTo(mealParam, date)} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl, gap: spacing.md }} keyboardShouldPersistTaps="handled">
-        {!isPremium && usage && usage.limit != null && (
-          <View style={styles.limit} testID="scan-limit">
-            <Text style={styles.limitText}>{Math.max(0, usage.limit - usage.used)} of {usage.limit} free scans left today</Text>
-            <Button title="Go unlimited" size="sm" variant="ghost" onPress={() => router.push("/paywall")} />
-          </View>
-        )}
+        <NomRow nom={nom} line={line} equipped={user?.buddy?.equipped} testID="scan-nom" />
+        {!isPremium && usage && usage.limit != null && <AiLogsMeter used={usage.used} limit={usage.limit} sharedWith="Describe" testID="scan-limit" />}
 
         {!result && (
           <View style={styles.preview}>
             {imageUri ? <Image source={{ uri: imageUri }} style={styles.previewImg} /> : (
               <View style={styles.placeholder}>
-                <View style={styles.placeholderIcon}><Icon name="camera-outline" size={32} color={colors.brandPrimary} /></View>
-                <Text style={styles.placeholderTitle}>Snap your plate</Text>
+                <View style={styles.lens}><Icon name="camera-outline" size={34} color={colors.brandPrimary} /></View>
                 <Text style={styles.hint}>{nomName} spots each food and estimates portions. You review everything before it's logged.</Text>
               </View>
             )}
+            {/* viewfinder corners (decorative) */}
+            {([styles.cornerTL, styles.cornerTR, styles.cornerBL, styles.cornerBR] as const).map((c, i) => <View key={i} pointerEvents="none" style={[styles.corner, c]} />)}
             {analyzing && (
-              <View style={styles.overlay} testID="scan-analyzing">
-                <BuddyAvatar state="doing_well" equipped={user?.buddy?.equipped} size={90} showBackground={false} />
+              <View style={[styles.overlay, { backgroundColor: colors.surface + "F0" }]} testID="scan-analyzing">
+                <BuddyAvatar nom={nomMood("energetic", "bounce", ["sparkles"])} equipped={user?.buddy?.equipped} size={96} showBackground={false} />
                 <Text style={styles.overlayText}>{nomName} is checking your meal…</Text>
+                <View style={styles.dots}>{[0, 1, 2].map(i => <View key={i} style={[styles.dot, { opacity: 0.35 + i * 0.3 }]} />)}</View>
               </View>
             )}
           </View>
@@ -106,8 +110,8 @@ export default function Scan() {
             {error.status === 402 && !isPremium ? (
               <View style={{ alignItems: "center", gap: spacing.sm }}>
                 <PremiumBadge />
-                <Text style={styles.errTitle}>You've used today's free scans</Text>
-                <Text style={styles.hint}>Premium gives you unlimited photo scans. Barcode and search are always free.</Text>
+                <Text style={styles.errTitle}>You've used today's free AI logs</Text>
+                <Text style={styles.hint}>Photo and Describe share {usage?.limit ?? 3} free AI logs a day. Barcode and search are always free.</Text>
                 <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs }}>
                   <Button title="Try Premium" onPress={() => router.push("/paywall")} size="sm" />
                   <Button title="Scan barcode" variant="secondary" size="sm" onPress={() => router.replace(withDate("/barcode"))} />
@@ -124,7 +128,7 @@ export default function Scan() {
             {imageUri && <Image source={{ uri: imageUri }} style={styles.resultImg} />}
             {result.items.length === 0 && <EmptyState icon="image-outline" title="No food spotted" message="Add what you ate below, or start over with a clearer photo." compact />}
             {!isPremium && <Text style={styles.hint} testID="scan-refund-hint">Not right? Start over and you get this free scan back.</Text>}
-            <ConfirmItems items={result.items} meal={mealParam ?? result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" loggedDate={date} onDone={finish} onCancel={startOver} />
+            <ConfirmItems title={result.title} items={result.items} meal={mealParam ?? result.meal} imagePath={result.image_path} scanId={result.scan_id} source="photo" loggedDate={date} onDone={finish} onCancel={startOver} />
           </View>
         )}
       </ScrollView>
@@ -133,17 +137,21 @@ export default function Scan() {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  limit: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: colors.surfaceTertiary, paddingLeft: spacing.lg, paddingRight: spacing.xs, paddingVertical: spacing.xs, borderRadius: radius.pill },
-  limitText: { flex: 1, fontWeight: "700", color: colors.onSurface, fontSize: fontSize.sm },
-  preview: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, height: 300, overflow: "hidden", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border },
+  preview: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.xl, height: 300, overflow: "hidden", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border, ...shadow.card },
   previewImg: { width: "100%", height: "100%", resizeMode: "cover" },
-  resultImg: { width: "100%", height: 160, borderRadius: radius.lg, resizeMode: "cover" },
-  placeholder: { alignItems: "center", gap: spacing.sm, padding: spacing.xl },
-  placeholderIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", marginBottom: spacing.xs },
-  placeholderTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface },
+  resultImg: { width: "100%", height: 180, borderRadius: radius.xl, resizeMode: "cover" },
+  placeholder: { alignItems: "center", gap: spacing.md, padding: spacing.xl },
+  lens: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  corner: { position: "absolute", width: 26, height: 26, borderColor: colors.brandPrimary, opacity: 0.9 },
+  cornerTL: { top: 10, left: 10, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 },
+  cornerTR: { top: 10, right: 10, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
+  cornerBL: { bottom: 10, left: 10, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 },
+  cornerBR: { bottom: 10, right: 10, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 8 },
   hint: { color: colors.textSecondary, textAlign: "center", fontSize: fontSize.sm, lineHeight: 20 },
-  overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.surface + "EB", alignItems: "center", justifyContent: "center", gap: spacing.md },
+  overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: spacing.md },
   overlayText: { fontWeight: "800", color: colors.onSurface, fontSize: fontSize.md },
+  dots: { flexDirection: "row", gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.brandPrimary },
   errTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
 });
 

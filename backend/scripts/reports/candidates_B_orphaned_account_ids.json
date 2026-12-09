@@ -1,0 +1,32 @@
+{
+ "bucket": "ORPHANED_ACCOUNT_ID (identified ids with no NomNom account)",
+ "source_report": "scripts/reports/revenuecat_cleanup_dryrun_20261009T203900Z.json",
+ "approved_ids": [
+  "6ac3bc0f667b3006f28074b7",
+  "6ac8829a9cda39812f978f42",
+  "6ac8829a9cda39812f978f43",
+  "6ac8829b9cda39812f978f4d",
+  "6ac8829b9cda39812f978f4e",
+  "6ac8829c9cda39812f978f58",
+  "6ac8829c9cda39812f978f5a",
+  "6ac8829d9cda39812f978f5c",
+  "6ac8829d9cda39812f978f5e",
+  "6ac8829e9cda39812f978f63",
+  "6ac8829f9cda39812f978f68",
+  "6ac8829f9cda39812f978f6a",
+  "6ac882a39cda39812f978f6d",
+  "6ac8837d9cda39812f978f76",
+  "6ac8837d9cda39812f978f77",
+  "6ac8837d9cda39812f978f81",
+  "6ac8837d9cda39812f978f82",
+  "6ac8837e9cda39812f978f8c",
+  "6ac8837e9cda39812f978f8e",
+  "6ac8837e9cda39812f978f8f",
+  "6ac8837f9cda39812f978f91",
+  "6ac8837f9cda39812f978f93",
+  "6ac883809cda39812f978f98",
+  "6ac883809cda39812f978f9d",
+  "6ac883819cda39812f978f9f",
+  "6ac883829cda39812f978fa2"
+ ]
+}

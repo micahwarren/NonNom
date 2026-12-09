@@ -13,7 +13,7 @@ export default function SavedMeals() {
   const router = useRouter();
   const { date, meal: mealParam } = useLocalSearchParams<{ date?: string; meal?: Meal }>(); // set when adding to another day / a chosen meal
   const withDate = (pathname: string) => (date || mealParam ? { pathname, params: { ...(date ? { date } : {}), ...(mealParam ? { meal: mealParam } : {}) } } : pathname) as any;
-  const finish = () => (date ? router.back() : router.replace("/(tabs)/log"));
+  const finish = () => (date ? router.back() : router.dismissTo("/(tabs)/log"));
   const toast = useToast();
   const [items, setItems] = useState<SavedMeal[] | null>(null);
   const [err, setErr] = useState<string | null>(null);

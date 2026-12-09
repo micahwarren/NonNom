@@ -8,10 +8,12 @@ import { AUTH_REDIRECT, authMessage, supabase, supabaseConfigured } from "./supa
 import { rcEnabled, REVENUECAT_ENTITLEMENT_IDENTIFIER, useSubscription } from "./revenuecat";
 import { track } from "./analytics";
 import { clearReminders, syncReminders } from "./reminders";
-import { registerForPush, unregisterPush } from "./push";
-import { clearWidget } from "./widget-sync";
+import { clearPushState, registerForPush, unregisterPush } from "./push";
+import { prefetchHomeSummary } from "./query-client";
 
 type PurchaseSnapshot = { userId: string; info: CustomerInfo };
+/** What the Apple sheet returned. `rawNonce` is the nonce whose SHA-256 was sent to Apple (Supabase checks the pair). */
+export type AppleCredential = { identityToken: string; rawNonce: string; fullName: string | null; acceptedTerms: boolean };
 type AuthCtx = {
   user: PublicUser | null; loading: boolean; isPremium: boolean;
   /** Signed in, but the account couldn't be loaded (offline or the server is down). */
@@ -19,6 +21,7 @@ type AuthCtx = {
   purchaseIdentityError: string | null;
   syncPremium: (purchase?: PurchaseSnapshot) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithApple: (credential: AppleCredential) => Promise<void>;
   /** "confirm_email" when Supabase requires the user to tap the link in their inbox before signing in. */
   signUp: (email: string, password: string, name: string, inviteCode?: string) => Promise<"signed_in" | "confirm_email">;
   signOut: () => Promise<void>; refresh: () => Promise<void>;
@@ -35,7 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const binding = useRef<string | null>(null);
   const inFlight = useRef<{ id: string; promise: Promise<void> } | null>(null);
   const remindersSyncedFor = useRef<string | null>(null);
-  const { customerInfo, updateIdentity } = useSubscription();
+  const { customerInfo, updateIdentity, bind, clearIdentity } = useSubscription();
 
   const setUser = useCallback((next: PublicUser | null) => {
     userRef.current = next;
@@ -55,21 +58,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const promise = (async () => {
       try {
-        let info;
-        if (binding.current !== account.id || await Purchases.getAppUserID() !== account.id) {
-          const login = await Purchases.logIn(account.id);
-          info = login.customerInfo;
-        } else {
-          info = purchase?.info ?? await Purchases.getCustomerInfo();
-        }
+        // The account id (profiles.id) is the only RevenueCat App User ID: configure({ appUserID }) on first use,
+        // logIn(id) on account switch, nothing on the same account. Also sets the $email attribute.
+        const info = await bind(account.id, account.email, binding.current === account.id ? purchase?.info : undefined);
         if (userRef.current?.id !== account.id || await Purchases.getAppUserID() !== account.id) {
           throw new Error("Your account changed. Please try again.");
         }
         binding.current = account.id;
         const premium = !!info.entitlements.active[REVENUECAT_ENTITLEMENT_IDENTIFIER];
-        // A resolved SDK snapshot, not cached UI flags, determines the mirror.
+        // The server re-checks with RevenueCat; the app's report alone never grants Premium.
         let synced = await api.syncEntitlement(premium);
-        if (userRef.current?.id !== account.id) return;
+        if (userRef.current?.id !== account.id) throw new ApiError(409, "Your account changed. Please restore purchases for the current account.");
         // A fresh purchase reaches the server through RevenueCat's webhook a few seconds later; wait for it.
         for (let i = 0; premium && synced.plan !== "premium" && i < 8; i++) {
           await new Promise(r => setTimeout(r, 2000));
@@ -79,23 +78,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await updateIdentity(account.id, info);
         setUser(synced);
         setPurchaseIdentityError(null);
+        if (purchase && premium && synced.plan !== "premium") {
+          throw new Error("Your purchase is still being verified. Please use Restore purchases in a moment.");
+        }
         if (__DEV__) console.info("[RevenueCat] entitlement mirrored", { appUserId: account.id, premium, serverPlan: synced.plan });
       } catch (error) {
         if (__DEV__) console.warn("[RevenueCat] account sync failed", error instanceof Error ? error.message : String(error));
         if (userRef.current?.id === account.id) setPurchaseIdentityError(String(error));
-        throw new ApiError(503, "Couldn't confirm your subscription right now. Please try again; your Premium access has not been changed.");
+        if (error instanceof ApiError && error.status !== 503 && error.status !== 0) throw error;
+        throw new ApiError(503, "Couldn't confirm your subscription right now. If you already purchased, wait a moment and use Restore purchases. You don't need to buy again.");
       }
     })();
     inFlight.current = { id: account.id, promise };
     try { await promise; }
     finally { if (inFlight.current?.promise === promise) inFlight.current = null; }
-  }, [setUser, updateIdentity]);
+  }, [bind, setUser, updateIdentity]);
 
   useEffect(() => registerEntitlementSync(syncPremium), [syncPremium]);
   // Load the signed-in account. A network failure is not a sign-out: show "can't connect" and try again later.
   const restore = useCallback(async () => {
     try {
-      if (await getAuthToken()) { setUser(await api.me()); }
+      if (await getAuthToken()) {
+        const restored = await api.me();
+        setUser(restored);
+        // Warm Home's data while the launch intro plays. Capped so a stalled network can't trap the user on the intro.
+        if (restored.onboarding_complete && !restored.legal?.update_required) {
+          await Promise.race([prefetchHomeSummary(restored.id), new Promise<void>(resolve => setTimeout(resolve, 5000))]);
+        }
+      }
       setOffline(false);
     } catch (error: any) {
       if (error?.status === 401) { await clearAuthToken(); setOffline(false); }
@@ -142,8 +152,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     remindersSyncedFor.current = key;
     // Remote push first (tokens rotate, so every app open re-registers); local reminders then skip what the server sends.
     // The permission prompt waits until onboarding is done, so it doesn't greet people the moment they sign up.
+    // If the account changed/signed out while registration was in flight, do not schedule the old account's reminders.
     registerForPush(user.id, { prompt: !!user.onboarding_complete }).catch(() => false)
-      .then(() => user.onboarding_complete ? syncReminders(user.notifications).catch(() => {}) : undefined);
+      .then(() => { if (user.onboarding_complete && userRef.current?.id === user.id) return syncReminders(user.notifications); })
+      .catch(() => {});
   }, [user]);
 
   async function signIn(email: string, password: string) {
@@ -151,6 +163,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) throw new ApiError(error.status ?? 400, authMessage(error, "Couldn't sign in."));
     try { setUser(await api.me()); }
     catch (e) { await clearAuthToken(); throw e; }
+  }
+  async function signInWithApple({ identityToken, rawNonce, fullName, acceptedTerms }: AppleCredential) {
+    const { data, error } = await supabase().auth.signInWithIdToken({ provider: "apple", token: identityToken, nonce: rawNonce });
+    if (error || !data.session) throw new ApiError(error?.status ?? 400, authMessage(error, "Sign in with Apple failed. Please try again."));
+    // Apple shares the name only on the very first authorization, and the ID token never carries it. The API creates the
+    // NomNom profile (or claims a migrated one by the confirmed Apple email) on the first request, reading this metadata.
+    const meta = data.user?.user_metadata ?? {};
+    const extra: Record<string, string> = {};
+    if (fullName && !meta.name) extra.name = fullName;
+    if (acceptedTerms && !meta.terms_version) {
+      const legal = await api.legalVersions().catch(() => null);
+      if (legal) Object.assign(extra, { terms_version: legal.terms_version, privacy_version: legal.privacy_version, accepted_at: new Date().toISOString() });
+    }
+    if (Object.keys(extra).length) await supabase().auth.updateUser({ data: extra }).catch(() => {});
+    let me: PublicUser;
+    try { me = await api.me(); }
+    catch (e) { await clearAuthToken(); throw e; }
+    setUser(me);
+    if (!me.onboarding_complete) track("signup_completed", { method: "apple" });
   }
   async function signUp(email: string, password: string, name: string, inviteCode?: string) {
     // The API creates the NomNom profile from this metadata on the first request after sign-in.
@@ -178,28 +209,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function signOut() {
     // Finish old-account sync before removing its token or changing SDK identity.
     await inFlight.current?.promise.catch(() => {});
-    // Nothing of this account should keep running on the device: server pushes, local reminders, the widget.
+    // Nothing of this account should keep running on the device: server pushes (needs the token, so before clearing it),
+    // pending local reminders and delivered notifications. Notification permission itself is left untouched.
     await unregisterPush();
-    await clearReminders().catch(() => {});
-    clearWidget();
+    await Promise.all([clearReminders().catch(() => {}), clearPushState().catch(() => {})]);
     await clearAuthToken();
     setUser(null); setOffline(false); binding.current = null; remindersSyncedFor.current = null;
-    if (rcEnabled) {
-      try { const info = await Purchases.logOut(); await updateIdentity(await Purchases.getAppUserID(), info); }
-      catch (error) { setPurchaseIdentityError(String(error)); }
-    }
+    setPurchaseIdentityError(null);
+    // No Purchases.logOut(): that would mint a new anonymous RevenueCat customer on every sign-out. The SDK stays bound
+    // to the last account id; the next sign-in either reuses it (same account) or logIn()s the new account's id.
+    if (rcEnabled) await clearIdentity();
   }
   async function refresh() {
     const id = userRef.current?.id;
     try {
       await inFlight.current?.promise.catch(() => {});
       const next = await api.me();
-      if (id && id === userRef.current?.id) setUser(next);
+      // Only publish when something changed: a new context value re-renders every screen that reads useAuth().
+      if (id && id === userRef.current?.id && JSON.stringify(next) !== JSON.stringify(userRef.current)) setUser(next);
     } catch {}
   }
   // Do not advertise Premium until the backend that enforces limits agrees.
   const isPremium = user?.plan === "premium";
-  return <Ctx.Provider value={{ user, loading, isPremium, offline, retry: restore, purchaseIdentityError, syncPremium, signIn, signUp, signOut, refresh, setUser }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, isPremium, offline, retry: restore, purchaseIdentityError, syncPremium, signIn, signInWithApple, signUp, signOut, refresh, setUser }}>{children}</Ctx.Provider>;
 }
 
 export function useAuthToken() {

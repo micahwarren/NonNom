@@ -2,7 +2,9 @@
 from datetime import date, timedelta
 from typing import Optional
 
-from core import db, day_bounds, local_today, local_now, now_utc
+from pymongo.errors import DuplicateKeyError
+
+from core import db, day_bounds, local_today, local_now, now_utc, is_premium
 from nom_state import get_nom_state
 
 # --- default targets -----------------------------------------------------------
@@ -59,9 +61,14 @@ def compute_targets(profile: dict) -> dict:
         rationale.append(f"Raised to the {floor} kcal safety floor recommended for unsupervised dieting.")
     calories = int(round(max(floor, calories) / 10) * 10)
 
-    protein_per_kg = 2.0 if goal == "lose" else 1.8 if goal == "gain" else 1.6
-    protein_g = int(round(min(w * protein_per_kg, calories * 0.35 / 4)))
-    rationale.append(f"Protein: {protein_per_kg} g per kg of body weight ({protein_g} g), in line with the ISSN position stand for {'preserving muscle in a deficit' if goal == 'lose' else 'building and maintaining lean mass'}.")
+    # Protein: 0.85–1.0 g per POUND of desired body weight (goal weight when set, else current weight) — 1.0 g/lb when
+    # active, 0.85 g/lb otherwise. Capped at 40% of calories so carbs/fat keep their minimums.
+    reference_kg = float(profile.get("goal_weight_kg") or w)
+    active = profile.get("activity_level") in ("moderate", "active", "very_active")
+    protein_per_lb = 1.0 if active else 0.85
+    reference_lb = reference_kg * 2.20462
+    protein_g = int(round(min(reference_lb * protein_per_lb, calories * 0.40 / 4)))
+    rationale.append(f"Protein: {protein_per_lb:g} g per lb of your {'goal' if profile.get('goal_weight_kg') else 'current'} body weight ({protein_g} g) to preserve and build lean mass.")
 
     fat_g = int(round(calories * 0.30 / 9))
     carbs_g = int(round(max(0, calories - protein_g * 4 - fat_g * 9) / 4))
@@ -77,6 +84,55 @@ def compute_targets(profile: dict) -> dict:
     rationale.append(f"Water: {water_ml / 1000:.2g} L/day based on EFSA adequate-intake guidance{' plus extra for your activity level' if act_key in ('active', 'very_active') else ''}.")
     return {"calories": calories, "protein_g": protein_g, "carbs_g": carbs_g, "fat_g": fat_g, "fiber_g": fiber_g,
             "water_ml": water_ml, "rationale": rationale}
+
+
+# --- calorie consistency (single definition used by Progress, achievements, feed posts) ------------------------------------
+CONSISTENCY_TOLERANCE_KCAL = 300
+
+
+def exercise_adds_calories(user: dict) -> bool:
+    """Default OFF: exercise is tracked without raising the food budget unless the user opts in (You → Settings)."""
+    return user.get("exercise_adds_calories") is True
+
+
+def calorie_goal_for_day(base_goal: float, burned: float, adds: bool) -> float:
+    """Applicable goal for a day: base goal, plus that day's estimated exercise burn only when the setting is on."""
+    return base_goal + (burned if adds else 0)
+
+
+def is_consistent_day(cal_in: float, burned: float, base_goal: float, adds: bool) -> bool:
+    """A day counts when final intake is within ±300 kcal of the applicable goal (300 counts, 301 doesn't)."""
+    return abs(cal_in - calorie_goal_for_day(base_goal, burned, adds)) <= CONSISTENCY_TOLERANCE_KCAL
+
+
+# --- target history: know which goal actually applied to a past day ----------------------------------------------------------
+async def record_target_history(user: dict, tz: int, targets: Optional[dict] = None, adds: Optional[bool] = None):
+    """Append (or replace today's) snapshot of the goals in effect from today onward."""
+    today = local_today(tz).isoformat()
+    doc = {"user_id": user["_id"], "effective_from": today, "targets": targets or user_targets(user),
+           "exercise_adds_calories": exercise_adds_calories(user) if adds is None else adds, "created_at": now_utc()}
+    await db().target_history.update_one({"user_id": user["_id"], "effective_from": today}, {"$set": doc}, upsert=True)
+
+
+async def target_history(user: dict, tz: int) -> list[dict]:
+    """Chronological snapshots. Users predating this feature get a first snapshot *today* (safe migration: earlier days'
+    goals are unknown, so goal-based history starts now instead of being judged against today's targets)."""
+    rows = await db().target_history.find({"user_id": user["_id"]}).sort("effective_from", 1).to_list(None)
+    if not rows:
+        await record_target_history(user, tz)
+        rows = await db().target_history.find({"user_id": user["_id"]}).sort("effective_from", 1).to_list(None)
+    return rows
+
+
+def targets_for_day(history: list[dict], day_iso: str) -> Optional[dict]:
+    """Snapshot applicable to `day_iso`, or None when the day predates known history."""
+    match = None
+    for row in history:
+        if row["effective_from"] <= day_iso:
+            match = row
+        else:
+            break
+    return match
 
 
 def user_targets(user: dict) -> dict:
@@ -126,7 +182,7 @@ def buddy_state(summary: dict, t: dict, hour: int, moods: Optional[list[str]] = 
     nom = get_nom_state(moods=moods or [], calories_consumed=summary["calories_in"], calorie_goal=t["calories"],
                         protein_consumed=summary["protein_g"], protein_goal=t["protein_g"], carbs_consumed=summary["carbs_g"], carbs_goal=t["carbs_g"],
                         fat_consumed=summary["fat_g"], fat_goal=t["fat_g"], water_consumed=summary["water_ml"], water_goal=t["water_ml"],
-                        entries=summary["entries"], hour=hour, calories_burned=summary["calories_burned"], nutrition_score=summary["nutrition_score"], nom_name=nom_name)
+                        entries=summary["entries"], hour=hour, calories_burned=summary["exercise_adjustment"], nutrition_score=summary["nutrition_score"], nom_name=nom_name)
     return {"state": nom["legacyState"], "headline": nom["headline"], "message": nom["message"], "nom": nom}
 
 
@@ -138,8 +194,12 @@ async def moods_for_day(user: dict, day: date) -> list[str]:
 def day_label(summary: dict, t: dict) -> str:
     if summary["entries"] == 0:
         return "No entries"
-    if summary["calories_in"] - t["calories"] >= 100:
+    net = max(0.0, summary["calories_in"] - summary.get("exercise_adjustment", 0))
+    over = net - t["calories"]
+    if over >= max(225.0, t["calories"] * 0.12):
         return "Full & Sleepy"
+    if over >= max(100.0, t["calories"] * 0.05):
+        return "A Little Full"
     s = summary["nutrition_score"]
     if s >= 80:
         return "Nailed It"
@@ -163,12 +223,18 @@ async def build_day_summary(user: dict, day: date, tz: int) -> dict:
     protein = round(sum(f.get("protein_g", 0) for f in foods), 3)
     carbs = round(sum(f.get("carbs_g", 0) for f in foods), 3)
     fat = round(sum(f.get("fat_g", 0) for f in foods), 3)
-    cal_out = int(sum(e.get("calories_burned", 0) for e in exercises))
+    cal_out = int(sum(e.get("calories_burned") or 0 for e in exercises))
+    adds = exercise_adds_calories(user)
+    adjustment = cal_out if adds else 0
     water_ml = int(sum(w.get("amount_ml", 0) for w in waters))
-    score = nutrition_score(cal_in, cal_out, protein, water_ml, len(foods), t)
+    score = nutrition_score(cal_in, adjustment, protein, water_ml, len(foods), t)
     summary = {
         "date": day.isoformat(),
         "calories_in": cal_in, "calories_burned": cal_out,
+        # Transparent budget: base goal → + exercise (only if enabled) → adjusted goal → remaining.
+        "exercise_adds_calories": adds, "exercise_adjustment": adjustment, "base_calorie_goal": t["calories"],
+        "adjusted_calorie_goal": t["calories"] + adjustment, "calories_remaining": round(t["calories"] + adjustment - cal_in),
+        "exercise_sessions": len(exercises),
         "protein_g": protein, "carbs_g": carbs, "fat_g": fat,
         "water_ml": water_ml, "entries": len(foods),
         "meals_logged": len({f.get("meal") for f in foods if f.get("meal")}),
@@ -260,57 +326,29 @@ async def emit_post(user: dict, kind: str, text: str, tz: int, meta: Optional[di
     key = f"{user['_id']}:{kind}:{meta.get('key') if meta and meta.get('key') else local_today(tz).isoformat()}"
     if await db().social_posts.find_one({"dedupe_key": key}):
         return
-    await db().social_posts.insert_one({"user_id": user["_id"], "kind": kind, "text": text, "meta": meta or {},
-                                        "dedupe_key": key, "reactions": [], "created_at": now_utc()})
+    try:
+        await db().social_posts.insert_one({"user_id": user["_id"], "kind": kind, "text": text, "meta": meta or {},
+                                            "dedupe_key": key, "reactions": [], "created_at": now_utc()})
+    except DuplicateKeyError:
+        return  # concurrent writes raced on the unique dedupe_key: the post already exists, the log itself was saved
 
 
 # --- achievements --------------------------------------------------------------
-ACHIEVEMENTS = [
-    {"id": "first_meal", "name": "First Meal", "description": "Logged your first meal", "icon": "restaurant"},
-    {"id": "hydrated", "name": "Hydrated", "description": "Reached your water goal", "icon": "water"},
-    {"id": "protein_pro", "name": "Protein Pro", "description": "Reached your protein target", "icon": "barbell"},
-    {"id": "streak_3", "name": "Three Day Streak", "description": "Logged 3 days in a row", "icon": "flame"},
-    {"id": "streak_7", "name": "Seven Day Streak", "description": "Logged 7 days in a row", "icon": "flame", "reward": "acc_headband"},
-    {"id": "streak_30", "name": "Thirty Day Streak", "description": "Logged 30 days in a row", "icon": "trophy", "reward": "hat_gold_crown"},
-    {"id": "perfect_week", "name": "Perfect Week", "description": "7 days within your calorie range", "icon": "star"},
-    {"id": "early_bird", "name": "Early Bird", "description": "Logged breakfast 5 times", "icon": "sunny", "reward": "acc_sweatband"},
-]
-
-
 async def check_achievements(user: dict, tz: int) -> list[dict]:
     """Evaluate achievements against stored data; returns newly unlocked."""
+    from achievements import ACHIEVEMENTS, compute_metrics, earned_ids  # local import: achievements depends on this module
     have = {a["id"] for a in user.get("achievements", [])}
     fresh = await db().users.find_one({"_id": user["_id"]})
     user.update(fresh or {})
     summary = await build_day_summary(user, local_today(tz), tz)
     t = summary["targets"]
-    earned = set()
-    if summary["entries"] >= 1:
-        earned.add("first_meal")
-    if summary["water_ml"] >= t["water_ml"]:
-        earned.add("hydrated")
-    if summary["protein_g"] >= t["protein_g"]:
-        earned.add("protein_pro")
+    metrics = await compute_metrics(user, t, tz)
+    earned = earned_ids(metrics)
     streak = user.get("streak_days", 0)
-    for n in (3, 7, 30):
-        if streak >= n:
-            earned.add(f"streak_{n}")
-    if "early_bird" not in have:
-        bf = await db().food_logs.count_documents({"user_id": user["_id"], "meal": "breakfast"})
-        if bf >= 5:
-            earned.add("early_bird")
-    if "perfect_week" not in have and streak >= 7:
-        ok = 0
-        for i in range(7):
-            s = await build_day_summary(user, local_today(tz) - timedelta(days=i), tz)
-            if s["entries"] and s["buddy"]["state"] != "full" and abs(s["calories_in"] - s["calories_burned"] - t["calories"]) <= t["calories"] * 0.1:
-                ok += 1
-        if ok == 7:
-            earned.add("perfect_week")
 
     new_ids = [a for a in earned if a not in have]
     # social feed events (deduped per day, privacy-aware)
-    if summary["entries"] and summary["buddy"]["state"] != "full" and abs(summary["calories_in"] - summary["calories_burned"] - t["calories"]) <= t["calories"] * 0.1 and summary["protein_g"] >= t["protein_g"]:
+    if summary["entries"] and summary["buddy"]["state"] != "full" and is_consistent_day(summary["calories_in"], summary["calories_burned"], t["calories"], summary["exercise_adds_calories"]) and summary["protein_g"] >= t["protein_g"]:
         await emit_post(user, "daily_goal", "Hit today's calorie and protein goals", tz)
     if summary["protein_g"] >= t["protein_g"]:
         await emit_post(user, "protein_goal", "Hit my protein goal today", tz)
@@ -333,8 +371,9 @@ async def check_achievements(user: dict, tz: int) -> list[dict]:
     await db().users.update_one({"_id": user["_id"]}, update)
     from push import notify  # local import: push imports nutrition
     for i in new_ids:
-        await notify(user, "achievements", "Achievement unlocked!", f"{catalog[i]['name']} — {catalog[i]['description']}", "/achievements", f"{user['_id']}:ach:{i}")
-    return [{**catalog[i], "unlocked_at": now_utc().isoformat()} for i in new_ids]
+        await notify(user, "achievements", "Achievement unlocked! 🏆", f"{catalog[i]['name']} — {catalog[i]['description'].rstrip('.!')}! 🎉", "/achievements", f"{user['_id']}:ach:{i}")
+    return [{**catalog[i], "reward_name": COSMETIC_BY_ID[catalog[i]["reward"]]["name"] if catalog[i].get("reward") else None,
+             "unlocked_at": now_utc().isoformat()} for i in new_ids]
 
 
 # --- cosmetics catalog (scalable: add rows here, UI renders from data) ---------
@@ -356,10 +395,17 @@ COSMETICS = [
     _c("shoes_duck", "Duck Slippers", "shoes", sort=2),
     _c("shoes_rocket", "Rocket Boots", "shoes", "premium", True, 3),
     _c("shoes_skates", "Disco Skates", "shoes", "premium", True, 4),
+    _c("shoes_hightops", "High-Tops", "shoes", "premium", True, 5),
+    _c("shoes_slides", "Pool Slides", "shoes", "premium", True, 6),
+    _c("shoes_cowboy", "Cowboy Boots", "shoes", "premium", True, 7),
+    _c("shoes_gold", "Golden Kicks", "shoes", "premium", True, 8),
+    _c("shoes_flame", "Flame Runners", "shoes", "premium", True, 9),
     # skins
     _c("skin_classic", "Classic", "skin", sort=0), _c("skin_peach", "Peach", "skin", sort=1),
     _c("skin_strawberry", "Strawberry", "skin", "premium", True, 2), _c("skin_blueberry", "Blueberry", "skin", "premium", True, 3),
     _c("skin_mint", "Mint", "skin", "premium", True, 4), _c("skin_midnight", "Midnight", "skin", "premium", True, 5),
+    _c("skin_lavender", "Lavender", "skin", "premium", True, 6), _c("skin_lemon", "Lemonade", "skin", "premium", True, 7),
+    _c("skin_galaxy", "Galaxy", "skin", "premium", True, 8),
     # hats
     _c("hat_none", "None", "hat", sort=0), _c("hat_cap", "Baseball Cap", "hat", sort=1),
     _c("hat_beanie", "Beanie", "hat", "premium", True, 2), _c("hat_cowboy", "Cowboy Hat", "hat", "premium", True, 3),
@@ -369,17 +415,33 @@ COSMETICS = [
     _c("hat_beer", "Beer Can Hat", "hat", sort=9),
     _c("hat_pancakes", "Pancake Stack", "hat", sort=10),
     _c("hat_ufo", "UFO Pilot", "hat", "premium", True, 11),
+    _c("hat_wizard", "Wizard Hat", "hat", "premium", True, 12),
+    _c("hat_grad", "Graduation Cap", "hat", "premium", True, 13),
+    _c("hat_viking", "Viking Helmet", "hat", "premium", True, 14),
+    _c("hat_propeller", "Propeller Hat", "hat", "premium", True, 15),
+    _c("hat_halo", "Halo", "hat", "premium", True, 16),
+    _c("hat_cat", "Cat Ears", "hat", "premium", True, 17),
+    _c("hat_bucket", "Bucket Hat", "hat", "premium", True, 18),
     # glasses
     _c("glasses_none", "None", "glasses", sort=0), _c("glasses_round", "Round Glasses", "glasses", sort=1),
     _c("glasses_sun", "Sunglasses", "glasses", "premium", True, 2), _c("glasses_star", "Star Shades", "glasses", "premium", True, 3),
+    _c("glasses_heart", "Heart Glasses", "glasses", "premium", True, 4),
+    _c("glasses_aviator", "Aviators", "glasses", "premium", True, 5),
+    _c("glasses_monocle", "Monocle", "glasses", "premium", True, 6),
     # accessories
-    _c("acc_none", "None", "accessory", sort=0), _c("acc_scarf", "Scarf", "accessory", sort=1),
+    _c("acc_none", "None", "accessory", sort=0),
     _c("acc_headphones", "Headphones", "accessory", "premium", True, 2), _c("acc_backpack", "Backpack", "accessory", "premium", True, 3),
     _c("acc_headband", "NomNom Headband", "accessory", "achievement", False, 4), _c("acc_sweatband", "Sweatband", "accessory", "achievement", False, 5),
     _c("acc_bowtie", "Bow Tie", "accessory", "premium", True, 6),
     _c("acc_moustache", "Sir Nom", "accessory", sort=7),
     _c("acc_floatie", "Pool Party", "accessory", "premium", True, 8),
     _c("acc_wings", "Tiny Wings", "accessory", "premium", True, 9),
+    _c("acc_chain", "Gold Chain", "accessory", "premium", True, 10),
+    _c("acc_cape", "Mini Cape", "accessory", "premium", True, 11),
+    _c("acc_fanny", "Fanny Pack", "accessory", "premium", True, 13),
+    _c("acc_clown", "Clown Nose", "accessory", "premium", True, 15),
+    _c("acc_shaker", "Protein Shaker", "accessory", "premium", True, 16),
+    _c("acc_devil_wings", "Devil Wings", "accessory", "premium", True, 17),
     # outfits
     _c("outfit_none", "None", "outfit", sort=0), _c("outfit_hoodie", "Hoodie", "outfit", "premium", True, 1),
     _c("outfit_gym", "Gym Outfit", "outfit", "premium", True, 2), _c("outfit_business", "Business", "outfit", "premium", True, 3),
@@ -389,21 +451,82 @@ COSMETICS = [
     _c("outfit_astronaut", "Space Cadet", "outfit", "premium", True, 8),
     _c("outfit_superhero", "Super Nom", "outfit", "premium", True, 9),
     _c("outfit_pirate", "Captain Nom", "outfit", "premium", True, 10),
+    _c("outfit_varsity", "Varsity Jacket", "outfit", "premium", True, 11),
+    _c("outfit_tuxedo", "Tuxedo", "outfit", "premium", True, 12),
+    _c("outfit_basketball", "Basketball Jersey", "outfit", "premium", True, 13),
+    _c("outfit_tracksuit", "Retro Tracksuit", "outfit", "premium", True, 14),
+    _c("outfit_ninja", "Ninja", "outfit", "premium", True, 15),
+    _c("outfit_knight", "Knight", "outfit", "premium", True, 16),
+    _c("outfit_wizard", "Wizard Robe", "outfit", "premium", True, 17),
+    _c("outfit_dino", "Dino Costume", "outfit", "premium", True, 18),
+    _c("outfit_broccoli", "Broccoli Costume", "outfit", "premium", True, 19),
+    _c("outfit_carbs", "I ♥ CARBS Tee", "outfit", "premium", True, 20),
+    _c("outfit_cheatday", "CHEAT DAY Tee", "outfit", "premium", True, 21),
     # backgrounds
     _c("bg_cream", "Cream", "background", sort=0), _c("bg_sunrise", "Sunrise", "background", sort=1),
     _c("bg_ocean", "Ocean", "background", "premium", True, 2), _c("bg_forest", "Forest", "background", "premium", True, 3),
     _c("bg_night", "Night Sky", "background", "premium", True, 4), _c("bg_confetti", "Confetti", "background", "premium", True, 5),
+    _c("bg_beach", "Beach Day", "background", "premium", True, 6),
+    _c("bg_sunset", "Golden Hour", "background", "premium", True, 7),
+    _c("bg_space", "Deep Space", "background", "premium", True, 8),
+    _c("bg_neon", "Neon City", "background", "premium", True, 9),
+    _c("bg_meadow", "Meadow", "background", "premium", True, 10),
+    _c("bg_candy", "Candy Shop", "background", "premium", True, 11),
+    # effects — auras and particles around Nom; the high-tier Premium flex
+    _c("effect_none", "None", "effect", sort=0),
+    _c("effect_fire", "Fire Aura", "effect", "premium", True, 1),
+    _c("effect_electric", "Electric Aura", "effect", "premium", True, 2),
+    _c("effect_rainbow", "Rainbow Aura", "effect", "premium", True, 3),
+    _c("effect_frost", "Frost Aura", "effect", "premium", True, 4),
+    _c("effect_hearts", "Floating Hearts", "effect", "premium", True, 5),
+    _c("effect_stars", "Orbiting Stars", "effect", "premium", True, 6),
+    _c("effect_bubbles", "Bubbles", "effect", "premium", True, 7),
+    _c("effect_gold", "Golden Glow", "effect", "premium", True, 8),
 ]
 COSMETIC_BY_ID = {c["id"]: c for c in COSMETICS}
-DEFAULT_EQUIPPED = {"skin": "skin_classic", "hat": "hat_none", "glasses": "glasses_none",
-                    "accessory": "acc_none", "outfit": "outfit_none", "background": "bg_cream", "shape": "shape_round", "shoes": "shoes_none"}
+
+# --- Entitlement matrix (product rule, June 2026) -------------------------------------------------------------------
+# Exactly three categories, never mixed: FREE starters (Classic Nom, Classic + Peach skins, Baseball Cap, Fresh Kicks and
+# the "None"/default slots), ACHIEVEMENT rewards (earned via achievements.py, never purchasable, survive a Premium lapse),
+# PREMIUM (everything else). Achievement rewards are ordered by difficulty so the catalog reads as a progression.
+FREE_COSMETIC_IDS = {"shape_round", "skin_classic", "skin_peach", "hat_cap", "shoes_sneakers",
+                     "hat_none", "glasses_none", "acc_none", "outfit_none", "shoes_none", "bg_cream", "effect_none"}
+ACHIEVEMENT_REWARD_ORDER = [  # easiest → most prestigious (expected days for a consistent user)
+    "acc_sweatband",      # Early Bird — 3 breakfasts (~day 3)            Starter
+    "acc_headband",       # Seven Day Streak — 7 days in a row            Starter
+    "acc_floatie",        # Well Watered — water goal 10 days             Common
+    "outfit_pajamas",     # In Tune — 10 check-ins                        Common
+    "outfit_gym",         # Protein Fortnight — protein target 14 days    Common
+    "outfit_business",    # Steady Three Weeks — 20 in-range days         Cool
+    "bg_ocean",           # Ocean Nom — water goal 25 days                Cool
+    "hat_chef",           # Meal Master — 150 foods (~day 30)             Cool
+    "hat_gold_crown",     # Thirty Day Streak — 30 days in a row          Cool (hard)
+    "outfit_athlete",     # Regular Mover — 20 workouts (~day 40)         Cool
+    "bg_night",           # Forty-Five Days — 45 active days              Rare
+    "bg_confetti",        # Balanced Sixty — 60 in-range days             Rare
+    "hat_ufo",            # Sixty Day Streak — 60 days in a row           Rare
+    "outfit_astronaut",   # Mission Logger — 400 foods (~day 75)          Rare
+    "shoes_rocket",       # Athlete — 50 workouts (~day 90)               Rare
+    "outfit_superhero",   # Century Streak — 100 days in a row            Legendary
+    "outfit_pirate",      # A Hundred Days With Nom — 100 active days     Legendary
+]
+LEGENDARY_COSMETIC_IDS = {"outfit_superhero", "outfit_pirate"}  # the two 100-day rewards get the gold "Legendary" treatment
+for _c_item in COSMETICS:
+    if _c_item["id"] in ACHIEVEMENT_REWARD_ORDER:
+        _c_item.update(unlock_type="achievement", premium_required=False, sort_order=100 + ACHIEVEMENT_REWARD_ORDER.index(_c_item["id"]), legendary=_c_item["id"] in LEGENDARY_COSMETIC_IDS)
+    elif _c_item["id"] in FREE_COSMETIC_IDS:
+        _c_item.update(unlock_type="free", premium_required=False)
+    else:
+        _c_item.update(unlock_type="premium", premium_required=True, sort_order=50 + _c_item["sort_order"])
+DEFAULT_EQUIPPED = {"skin": "skin_classic", "hat": "hat_none", "glasses": "glasses_none", "accessory": "acc_none",
+                    "outfit": "outfit_none", "background": "bg_cream", "shape": "shape_round", "shoes": "shoes_none", "effect": "effect_none"}
 
 
 def cosmetic_available(c: dict, user: dict) -> bool:
     if c["unlock_type"] == "free":
         return True
     if c["unlock_type"] == "premium":
-        return user.get("plan") == "premium"
+        return is_premium(user)
     return c["id"] in (user.get("unlocked_cosmetics") or [])
 
 

@@ -1,6 +1,8 @@
 import React from "react";
 import { StyleSheet, View, ViewStyle } from "react-native";
 import { Icon } from "./ui";
+import { PremiumAccessory, PremiumHat, PremiumShoes, PREMIUM_ACC_IDS, PREMIUM_SHOE_IDS } from "./nom-premium";
+import type { NomRig } from "./nom-rig";
 
 // Fixed illustration palette: character clothing keeps its color in light and dark mode.
 const P = { ink: "#2B2D42", white: "#FFFFFF", cheese: "#FFD166", hole: "#D99B32", coral: "#FF7369", blue: "#507DC4", denim: "#355E9C", mint: "#8FE3C6", purple: "#9A7EE8", orange: "#FF9F43", silver: "#D7DFED", syrup: "#AB6841" };
@@ -48,10 +50,11 @@ export function ExtraHat({ id, u }: { id: string; u: number }) {
   if (id === "hat_ufo") return <Art u={u}>
     <View style={s.ufoDome} /><View style={s.ufoRim} /><View style={s.ufoLights}>{[0, 1, 2, 3].map(i => <View key={i} style={s.ufoLight} />)}</View>
   </Art>;
-  return null;
+  return <PremiumHat id={id} u={u} />;
 }
 
-export function ExtraAccessory({ id, u, w = 64, behind = false }: { id: string; u: number; w?: number; behind?: boolean }) {
+export function ExtraAccessory({ id, u, w = 64, behind = false, rig }: { id: string; u: number; w?: number; behind?: boolean; rig?: NomRig }) {
+  if (PREMIUM_ACC_IDS.includes(id)) return <PremiumAccessory id={id} u={u} w={w} behind={behind} rig={rig} />;
   if (behind) return id === "acc_wings" ? <Art u={u} w={w}><View style={s.wingLeft} /><View style={s.wingRight} /></Art> : null;
   if (id === "acc_moustache") return <Art u={u} ox={(w - 64) / 2}><View style={s.stacheLeft} /><View style={s.stacheRight} /></Art>;
   if (id === "acc_floatie") return <Art u={u} w={w}><View style={[s.floatie, { width: w + 14 }]} /><View style={s.duckHead}><View style={s.duckEye} /></View><View style={s.duckBeak} /></Art>;
@@ -60,6 +63,7 @@ export function ExtraAccessory({ id, u, w = 64, behind = false }: { id: string; 
 
 export function NomShoes({ id, u, w = 64 }: { id: string; u: number; w?: number }) {
   if (id === "shoes_none") return null;
+  if (PREMIUM_SHOE_IDS.includes(id)) return <PremiumShoes id={id} u={u} w={w} />;
   return <Art u={u} w={w}>{[0, 1].map(i => <View key={i} style={[s.shoePosition, i === 0 ? s.leftFoot : s.rightFoot]}>
     {id === "shoes_rocket" && <View style={s.rocketFlame} />}
     <View style={[s.shoe, id === "shoes_duck" ? s.duckShoe : id === "shoes_rocket" ? s.rocketShoe : id === "shoes_skates" ? s.skateShoe : s.sneaker]}>
@@ -101,8 +105,8 @@ const s = StyleSheet.create({
   duckHead: { position: "absolute", top: 38, right: -9, width: 18, height: 18, borderRadius: 10, backgroundColor: P.cheese }, duckEye: { position: "absolute", top: 5, right: 5, width: 3, height: 3, borderRadius: 2, backgroundColor: P.ink }, duckBeak: { position: "absolute", top: 45, right: -15, width: 10, height: 5, borderRadius: 3, backgroundColor: P.orange },
   wingLeft: { position: "absolute", left: -15, top: 24, width: 25, height: 23, borderRadius: 14, borderTopLeftRadius: 0, backgroundColor: P.white, borderBottomWidth: 3, borderColor: P.silver, transform: [{ rotate: "20deg" }] },
   wingRight: { position: "absolute", right: -15, top: 24, width: 25, height: 23, borderRadius: 14, borderTopRightRadius: 0, backgroundColor: P.white, borderBottomWidth: 3, borderColor: P.silver, transform: [{ rotate: "-20deg" }] },
-  shoePosition: { position: "absolute", top: 55, width: 24, height: 17 }, leftFoot: { left: 5 }, rightFoot: { right: 5 },
-  shoe: { width: 24, height: 14, borderTopLeftRadius: 8, borderTopRightRadius: 5, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
+  shoePosition: { position: "absolute", top: 55, width: 24, height: 17 }, leftFoot: { left: 4 }, rightFoot: { right: 4 },
+  shoe: { width: 24, height: 14, borderTopLeftRadius: 8, borderTopRightRadius: 5, borderBottomLeftRadius: 4, borderBottomRightRadius: 4, shadowColor: P.ink, shadowOpacity: 0.18, shadowRadius: 2, shadowOffset: { width: 0, height: 1.5 } },
   sneaker: { backgroundColor: P.coral }, duckShoe: { backgroundColor: P.cheese, borderRadius: 9 }, rocketShoe: { backgroundColor: P.silver }, skateShoe: { backgroundColor: P.purple },
   laceOne: { position: "absolute", top: 4, left: 9, width: 7, height: 2, borderRadius: 1, backgroundColor: P.white }, laceTwo: { position: "absolute", top: 7, left: 9, width: 7, height: 2, borderRadius: 1, backgroundColor: P.white },
   sole: { position: "absolute", bottom: 0, width: 24, height: 3, borderRadius: 2, backgroundColor: P.white },

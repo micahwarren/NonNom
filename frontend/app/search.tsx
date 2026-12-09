@@ -38,6 +38,9 @@ export default function SearchScreen() {
   async function relog(item: FoodEntry) {
     try { await api.duplicateFood(item.id, params.meal, params.date); track("meal_logged", { source: "recent" }); toast.show(`Logged ${item.name}`); router.back(); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); }
   }
+  // Let the bottom sheet's <Modal> finish dismissing before this native modal screen goes away. Dismissing both at once
+  // is what left iOS with dead touches after logging.
+  function loggedFromSheet() { setSelected(null); setManual(false); setTimeout(() => router.back(), 320); }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -63,7 +66,7 @@ export default function SearchScreen() {
               </View>
               <View style={{ alignItems: "flex-end", gap: 4 }}>
                 <Text style={styles.kcal}>{item.per_serving.calories} <Text style={styles.kcalU}>kcal</Text></Text>
-                {item.provider === "nom_ai" ? (
+                {item.data_source === "ai_estimate" || item.provider === "nom_ai" ? (
                   <View style={styles.providerRow}><Icon name="sparkles" size={10} color={colors.protein} /><Text style={[styles.provider, { color: colors.protein }]}>Nom estimate</Text></View>
                 ) : <Text style={styles.provider}>{item.provider === "usda" ? "USDA" : "Open Food Facts"}</Text>}
               </View>
@@ -88,8 +91,8 @@ export default function SearchScreen() {
         />
       )}
 
-      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={() => router.back()} source="search" loggedDate={params.date} />
-      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={() => router.back()} loggedDate={params.date} />
+      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={loggedFromSheet} source="search" loggedDate={params.date} />
+      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={loggedFromSheet} loggedDate={params.date} />
     </View>
   );
 }

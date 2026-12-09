@@ -1,13 +1,13 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
-import { api, DaySummary, ProgressData, WeeklyReport } from "@/src/api";
+import { api, DaySummary, ProgressData } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
-import { BuddyAvatar } from "@/src/buddy";
 import { Card, ErrorState, Icon, LoadingState, Segmented, StatCard } from "@/src/ui";
-import { fmtNum, fmtWater, fmtWeight, dayName } from "@/src/units";
+import { fmtNum, fmtWater, fmtWeight, dayName, todayISO } from "@/src/units";
+import { DateCarousel, CarouselDay } from "@/src/date-carousel";
 
 type Range = "7" | "30" | "90" | "365";
 
@@ -15,12 +15,21 @@ export default function ProgressScreen() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, isPremium } = useAuth();
+  const { user } = useAuth();
   const units = user?.profile?.units ?? "imperial";
   const [range, setRange] = useState<Range>("7");
   const [data, setData] = useState<ProgressData | null>(null);
-  const [report, setReport] = useState<WeeklyReport | null>(null);
   const [history, setHistory] = useState<DaySummary[]>([]);
+  const [selectedDate, setSelectedDate] = useState(todayISO());
+  // Oldest → newest, plus tomorrow (you can log ahead for tomorrow) so Today sits one slot in from the right edge.
+  const carouselDays = useMemo<CarouselDay[]>(() => {
+    const past = [...history].sort((a, b) => a.date.localeCompare(b.date))
+      .map(d => ({ date: d.date, state: d.buddy.state, hasEntries: d.entries > 0, calories: d.calories_in, protein: d.protein_g, dayLabel: d.day_label }));
+    const t = new Date(); t.setDate(t.getDate() + 1);
+    const tomorrow = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    return [...past, { date: tomorrow, state: "neutral" as const, hasEntries: false }];
+  }, [history]);
+  const [ach, setAch] = useState<{ unlocked: number; total: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -28,13 +37,12 @@ export default function ProgressScreen() {
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const [p, r, h] = await Promise.all([api.progress(Number(range) as 7 | 30 | 90 | 365), api.weeklyReport(), api.summaryHistory(7)]);
-      setData(p); setReport(r); setHistory(h);
+      const [p, h, a] = await Promise.all([api.progress(Number(range) as 7 | 30 | 90 | 365), api.summaryHistory(14), api.achievements().catch(() => null)]);
+      setData(p); setHistory(h); if (a) setAch({ unlocked: a.unlocked_count, total: a.total });
     } catch (e: any) { setErr(e.message); }
   }, [range]);
   useFocusEffect(useCallback(() => { load().finally(() => setLoading(false)); }, [load]));
 
-  const hasData = (data?.days_logged ?? 0) > 0;
   const weights = data?.weight_history ?? [];
   const wStart = data?.weight_start_kg, wEnd = data?.weight_end_kg, wGoal = data?.goal_weight_kg;
   const towardGoal = wStart != null && wEnd != null && wGoal != null && Math.abs(wEnd - wGoal) < Math.abs(wStart - wGoal);
@@ -74,48 +82,21 @@ export default function ProgressScreen() {
             </Card>
 
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <StatCard label="Protein" value={`${data.avg_protein_g}g`} sub={`${data.protein_pct}% of daily goal`} icon="barbell-outline" color={colors.protein} testID="protein-stat" />
-              <StatCard label="Consistency" value={hasData ? `${data.days_in_range}/${data.days_logged}` : "–"} sub="logged days on target" icon="checkmark-circle-outline" color={colors.success} />
+              <StatCard label="Protein" value={`${data.avg_protein_g}g`} sub="average per day" icon="barbell-outline" color={colors.protein} testID="protein-stat" />
+              <StatCard label="Achievements" value={ach ? `${ach.unlocked} of ${ach.total}` : "—"} sub="unlocked · tap to view" icon="trophy-outline" color={colors.premium} onPress={() => router.push("/achievements")} testID="achievements-stat" />
             </View>
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <StatCard label="Water" value={fmtWater(data.avg_water_ml, units)} sub="daily average" icon="water-outline" color={colors.water} />
               <StatCard label="Streak" value={`${data.streak_days} day${data.streak_days === 1 ? "" : "s"}`} sub={`Best ${data.longest_streak}`} icon="flame-outline" color={colors.brandPrimary} testID="streak-stat" />
             </View>
 
-            {/* Weekly report */}
-            <Card style={styles.report} testID="weekly-report">
-              <View style={styles.reportHead}>
-                <BuddyAvatar state="doing_well" equipped={user?.buddy?.equipped} size={56} animate={false} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.reportTitle}>Weekly report</Text>
-                  {!!report?.headline && <Text style={styles.sub}>{report.headline}</Text>}
-                </View>
-              </View>
-              {(isPremium ? report?.insights : report?.insights.slice(0, 1))?.map((i, idx) => (
-                <View key={idx} style={styles.insight}><Icon name="ellipse" size={6} color={colors.brandPrimary} /><Text style={styles.insightText}>{i}</Text></View>
-              ))}
-              {!isPremium && (report?.insights.length ?? 0) > 1 && (
-                <Pressable onPress={() => router.push("/paywall")} style={styles.unlockRow} testID="report-upgrade"><Icon name="lock-closed" size={14} color={colors.premium} /><Text style={styles.unlockText}>{report!.insights.length - 1} more {report!.insights.length - 1 === 1 ? "insight" : "insights"} with Premium</Text><Icon name="chevron-forward" size={14} color={colors.premium} /></Pressable>
-              )}
-            </Card>
-
-            {/* Daily history */}
+            {/* Daily history — centred date carousel; the panel below follows the selected day */}
             <View style={styles.cardHead}>
-              <Text style={styles.section} testID="daily-history-title">Last 7 days</Text>
-              <Text style={styles.sub} testID="daily-history-hint">Tap a day to open it</Text>
+              <Text style={styles.section} testID="daily-history-title">Daily History</Text>
+              <Text style={styles.sub} testID="daily-history-hint">Swipe to explore</Text>
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="daily-history" contentContainerStyle={styles.historyTrack} snapToInterval={168} decelerationRate="fast">
-              {history.map(d => (
-                <Pressable key={d.date} testID={`history-${d.date}`} onPress={() => router.push({ pathname: "/(tabs)/log", params: { date: d.date } } as any)} style={({ pressed }) => [styles.histCard, pressed && { opacity: 0.75 }]} accessibilityRole="button" accessibilityLabel={`View log for ${d.date}`}>
-                  <Text style={styles.histDay}>{dayName(d.date)}</Text>
-                  <Text style={styles.histDate}>{new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</Text>
-                  <BuddyAvatar state={d.entries ? d.buddy.state : "neutral"} equipped={user?.buddy?.equipped} size={64} animate={false} />
-                  <Text style={styles.histLabel} numberOfLines={1}>{d.day_label}</Text>
-                  <Text style={styles.histCalories}>{d.entries ? `${fmtNum(d.calories_in)} kcal` : "–"}</Text>
-                  <Text style={styles.histDate}>{d.entries ? `${Math.round(d.protein_g)}g protein` : " "}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+            <DateCarousel days={carouselDays} selected={selectedDate} onSelect={setSelectedDate} equipped={user?.buddy?.equipped}
+              onOpen={date => router.push({ pathname: "/(tabs)/log", params: date === todayISO() ? {} : { date } } as any)} />
           </>
         )}
       </ScrollView>
@@ -173,6 +154,7 @@ function WeightChart({ points, labels, color, goal, units }: { points: number[];
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  note: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18, paddingHorizontal: spacing.xs },
   wrap: { paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl },
   title: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, letterSpacing: -0.5 },
   cardHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
@@ -192,10 +174,4 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   unlockRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.xs },
   unlockText: { fontSize: fontSize.sm, fontWeight: "700", color: colors.premium },
   section: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, marginTop: spacing.xs },
-  historyTrack: { gap: spacing.md, paddingVertical: spacing.xs },
-  histCard: { width: 156, padding: spacing.md, gap: 4, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, alignItems: "center" },
-  histCalories: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface, marginTop: 4 },
-  histDay: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
-  histLabel: { fontWeight: "700", color: colors.textSecondary, fontSize: fontSize.sm },
-  histDate: { fontWeight: "600", color: colors.textSecondary, fontSize: fontSize.xs },
 });

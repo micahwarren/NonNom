@@ -17,6 +17,12 @@ const benefits = (nom: string): { icon: IconName; text: string }[] => [
 ];
 const LEGAL = { terms: process.env.EXPO_PUBLIC_TERMS_URL, privacy: process.env.EXPO_PUBLIC_PRIVACY_URL };
 
+function monthlyEquivalent(pkg: PurchasesPackage) {
+  const monthly = pkg.product.price / 12;
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: pkg.product.currencyCode, maximumFractionDigits: 2 }).format(monthly); }
+  catch { return `$${monthly.toFixed(2)}`; }
+}
+
 export default function Paywall() {
   const { colors, styles } = useThemeStyles(createStyles);
   const router = useRouter();
@@ -73,7 +79,10 @@ export default function Paywall() {
       const active = info.entitlements.active["pro"] !== undefined;
       setRestoreResult(active ? "found" : "none");
       if (active) { setPurchaseComplete(true); track("subscription_restored"); toast.show("Premium restored", { icon: "sparkles" }); }
-    } catch (e: any) { setError("Restore failed. " + (e?.message ?? "Please try again.")); }
+    } catch (e: any) {
+      if (String(e?.message).includes("identity_not_ready")) setError("We couldn't link this account to the store yet. Please sign out and back in, then try again.");
+      else setError("Restore failed. " + (e?.message ?? "Please try again."));
+    }
     finally { setSyncing(false); }
   }
 
@@ -114,7 +123,7 @@ export default function Paywall() {
                 </Card>
               ) : (
                 <View style={{ gap: spacing.sm }}>
-                  {annual && <PlanRow pkg={annual} label="Yearly" selected={selected === "annual"} onPress={() => setSelected("annual")} badge={savings && savings > 0 ? `Save ${savings}%` : "Best value"} sub={`${annual.product.priceString}/year`} testID="plan-annual" />}
+                  {annual && <PlanRow pkg={annual} label="Yearly" selected={selected === "annual"} onPress={() => setSelected("annual")} badge={savings && savings > 0 ? `Save ${savings}%` : "Best value"} sub={`${annual.product.priceString}/year · ${monthlyEquivalent(annual)}/month`} testID="plan-annual" />}
                   {monthly && <PlanRow pkg={monthly} label="Monthly" selected={selected === "monthly"} onPress={() => setSelected("monthly")} sub={`${monthly.product.priceString}/month`} testID="plan-monthly" />}
                 </View>
               )}

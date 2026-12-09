@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 load_dotenv("/app/frontend/.env")
 BASE = os.environ["EXPO_PUBLIC_BACKEND_URL"].rstrip("/")
 EMAIL = "demo@nomnom.app"
-PASSWORD = "DemoPass123!"
+PASSWORD = os.environ.get("DEMO_ACCOUNT_PASSWORD") or exit("Set DEMO_ACCOUNT_PASSWORD in the environment (never hardcode it)")
 
 login = requests.post(
     f"{BASE}/api/auth/login",

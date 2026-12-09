@@ -11,7 +11,7 @@ This file is supposed to serve as a memory to you if you have to interact with u
   - $rc_monthly -> proda44c85168d   ($7.99 / P1M, trial: none)
   - $rc_annual  -> prod01b2b16910   ($49.99 / P1Y, trial: none)
 - Dashboard: https://app.revenuecat.com/projects/proj14ab3918
-- Bundle / package: com.nomappsllc.nomnom
+- Bundle / package: com.nomappsllc.nomnom (final production identifier — configure this on the RevenueCat iOS + Android apps; the obsolete platform-generated `com.emergent.healthbuddy.cfwaxa` must not be used)
 
 ## Check for project_state in revenuecat status api response. if the project_state is less then project_created, re-fetch RevenueCat playbook via the integration expert tool.
 Status check:

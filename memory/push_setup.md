@@ -5,7 +5,7 @@ Code is complete (backend `push.py`, frontend `src/push.ts`, `_layout.tsx`, `src
 ## Android: google-services.json (required for Android delivery)
 1. Go to https://console.firebase.google.com → "Add project" (any name, e.g. NomNom; Analytics optional → Create).
 2. In the project: click the Android icon ("Add app").
-   - Android package name: `com.nomappsllc.nomnom` (must match exactly)
+   - Android package name: `com.nomappsllc.nomnom` (must match exactly; `com.emergent.healthbuddy.cfwaxa` is obsolete)
    - Register app → click "Download google-services.json".
 3. Paste the file into chat (or save it as `/app/frontend/google-services.json`).
 4. Then add to `app.json` → `expo.android.googleServicesFile: "./google-services.json"` (only after the file exists, otherwise the build fails).

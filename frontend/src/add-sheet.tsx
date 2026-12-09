@@ -41,11 +41,21 @@ export function AddSheetProvider({ children }: { children: React.ReactNode }) {
 
   async function addWater(ml: number) {
     close();
+    const cups = Math.abs(ml) / 250, cupWord = `${cups} ${cups === 1 ? "cup" : "cups"}`;
     try {
+      if (ml < 0) { await api.removeWater(-ml, viewDate ?? undefined); track("water_removed", { ml: -ml }); return; }  // quiet correction: no toast
       const r = await api.logWater(ml, viewDate ?? undefined);
       track("water_logged", { ml });
-      toast.show(`Added ${ml} ml of water`, { icon: "water", actionTitle: "Undo", onAction: () => api.undoWater(r.id).catch(() => {}) });
+      toast.show(`Added ${cupWord} of water (${ml} mL)`, { icon: "water", actionTitle: "Undo", onAction: () => api.undoWater(r.id).catch(() => {}) });
     } catch (e: any) { toast.show(e.message ?? "Couldn't log water", { icon: "alert-circle" }); }
+  }
+
+  // Close the sheet first, then open the screen once its fade-out is underway — presenting a native modal while the
+  // RN <Modal> is still dismissing is what makes taps feel laggy (and, on iOS, can leave the stack half-transitioned).
+  function go(route: string, params: Record<string, string>) {
+    close();
+    const target = Object.keys(params).length ? { pathname: route, params } : route;
+    setTimeout(() => router.push(target as any), 180);
   }
 
   return (
@@ -53,23 +63,29 @@ export function AddSheetProvider({ children }: { children: React.ReactNode }) {
       {children}
       <Sheet visible={visible} onClose={close} title={waterMode ? "Add water" : meal ? `Add to ${MEAL_LABEL[meal]}${viewDate ? ` · ${dayLabel(viewDate)}` : ""}` : viewDate ? `Add to ${dayLabel(viewDate)}` : "What would you like to log?"} testID="add-log-sheet">
         {waterMode ? (
-          <View style={styles.waterRow}>
-            {[250, 500, 750].map(ml => (
-              <Pressable key={ml} testID={`sheet-water-${ml}`} onPress={() => addWater(ml)} style={({ pressed }) => [styles.waterBtn, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={`Add ${ml} milliliters`}>
-                <Icon name="water" size={18} color={colors.water} />
-                <Text style={styles.waterText}>+ {ml / 250} {ml === 250 ? "cup" : "cups"}</Text>
-              </Pressable>
-            ))}
+          <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
+            <View style={styles.waterRow}>
+              {[250, 500, 750].map(ml => (
+                <Pressable key={ml} testID={`sheet-water-${ml}`} onPress={() => addWater(ml)} style={({ pressed }) => [styles.waterBtn, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={`Add ${ml} milliliters`}>
+                  <Icon name="water" size={18} color={colors.water} />
+                  <Text style={styles.waterText}>+ {ml / 250} {ml === 250 ? "cup" : "cups"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Pressable testID="sheet-water-remove" onPress={() => addWater(-250)} style={({ pressed }) => [styles.waterRemove, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel="Remove 250 milliliters">
+              <Icon name="remove-circle-outline" size={18} color={colors.textSecondary} />
+              <Text style={styles.waterRemoveText}>Remove 1 cup (added too much?)</Text>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.grid}>
             {actions(colors).filter(a => !meal || FOOD_KEYS.has(a.key)).map(a => (
               <Pressable key={a.key} testID={`add-${a.key}`} accessibilityRole="button" accessibilityLabel={a.title}
-                onPress={() => { if (a.key === "water") { setWaterMode(true); return; } close(); if (!a.route) return;
+                onPress={() => { if (a.key === "water") { setWaterMode(true); return; } if (!a.route) return;
                   const params: Record<string, string> = {};
                   if (viewDate) params.date = viewDate;
                   if (meal && FOOD_KEYS.has(a.key)) params.meal = meal;
-                  router.push((Object.keys(params).length ? { pathname: a.route, params } : a.route) as any); }}
+                  go(a.route, params); }}
                 style={({ pressed }) => [styles.action, pressed && { backgroundColor: colors.surfaceTertiary }]}>
                 <View style={[styles.actionIcon, { backgroundColor: a.color + "1F" }]}><Icon name={a.icon} size={22} color={a.color} /></View>
                 <View style={{ flex: 1 }}>
@@ -94,7 +110,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   actionIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   actionTitle: { fontSize: fontSize.md, fontWeight: "700", color: colors.onSurface },
   actionSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 1 },
-  waterRow: { flexDirection: "row", gap: spacing.sm, paddingBottom: spacing.sm },
+  waterRow: { flexDirection: "row", gap: spacing.sm },
   waterBtn: { flex: 1, height: 64, borderRadius: radius.md, backgroundColor: colors.water + "18", alignItems: "center", justifyContent: "center", gap: 4 },
   waterText: { fontWeight: "800", color: colors.onSurface },
+  waterRemove: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, minHeight: 44, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary },
+  waterRemoveText: { fontWeight: "700", color: colors.textSecondary, fontSize: fontSize.sm },
 });

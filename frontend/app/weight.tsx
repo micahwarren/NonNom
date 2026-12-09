@@ -26,7 +26,7 @@ export default function WeightScreen() {
     try {
       await api.logWeight(weightToKg(v, units), date);
       if (units !== user?.profile?.units) await api.updateMe({ profile: { units } });
-      track("weight_logged"); await refresh(); toast.show("Weight logged"); router.back();
+      track("weight_logged"); toast.show("Weight logged"); router.back(); refresh();
     } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
   }
 

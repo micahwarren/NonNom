@@ -1,13 +1,16 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import type { NomExpression } from "./nom-state";
 import { EXPRESSION_LABEL } from "./nom-state";
+import { canBlink, nextBlink, nextGlance } from "./nom-motion";
 
 // Artwork colors intentionally stay identical in both themes.
 const INK = "#2B2D42", WHITE = "#FFFFFF", TONGUE = "#FF7B93", TEAR = "#72BDFF", FLUSH = "#FF8A80";
 
-/** Face drawn in the 64x60 unit space; the caller centers it on the body via faceOffsetX and scales by u * faceScale. */
-export function BuddyFace({ expression, u, cheek, midnight, testID }: { expression: NomExpression; u: number; cheek: string; midnight: boolean; testID?: string }) {
+/** Face drawn in the 64x60 unit space; the caller centers it on the body via faceOffsetX and scales by u * faceScale.
+ *  `animate` adds life: natural blinks (occasionally a quick double) and small glances left/right. */
+export function BuddyFace({ expression, u, cheek, midnight, testID, animate = false }: { expression: NomExpression; u: number; cheek: string; midnight: boolean; testID?: string; animate?: boolean }) {
   const ink = midnight ? WHITE : INK;
   const s = faceStyles(ink, cheek);
   const e = expression;
@@ -16,6 +19,33 @@ export function BuddyFace({ expression, u, cheek, midnight, testID }: { expressi
   const closed = e === "stuffed";
   const sleepy = e === "tired" || e === "sick";
   const arcs = e === "joyful" || e === "energetic";
+
+  const blink = useSharedValue(1), glance = useSharedValue(0);
+  const blinkable = animate && canBlink(e);
+  useEffect(() => {
+    if (!blinkable) { blink.value = 1; glance.value = 0; return; }
+    let t1: ReturnType<typeof setTimeout>, t2: ReturnType<typeof setTimeout>, t3: ReturnType<typeof setTimeout>;
+    const shut = () => withSequence(withTiming(0.08, { duration: 70, easing: Easing.in(Easing.quad) }), withTiming(1, { duration: 120, easing: Easing.out(Easing.quad) }));
+    const scheduleBlink = () => {
+      const { delay, double } = nextBlink();
+      t1 = setTimeout(() => {
+        blink.value = double ? withSequence(shut(), withTiming(1, { duration: 90 }), shut()) : shut();
+        scheduleBlink();
+      }, delay);
+    };
+    const scheduleGlance = () => {
+      const { delay, dx, hold } = nextGlance();
+      t2 = setTimeout(() => {
+        glance.value = withTiming(dx, { duration: 240, easing: Easing.out(Easing.cubic) });
+        t3 = setTimeout(() => { glance.value = withTiming(0, { duration: 320, easing: Easing.inOut(Easing.cubic) }); }, hold);
+        scheduleGlance();
+      }, delay);
+    };
+    scheduleBlink(); scheduleGlance();
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+  }, [blinkable, blink, glance]);
+  const eyeAnim = useAnimatedStyle(() => ({ transform: [{ translateX: glance.value }, { scaleY: blink.value }] }));
+
   return (
     <View pointerEvents="none" testID={testID} accessibilityLabel={`Expression: ${EXPRESSION_LABEL[e]}`} style={[s.canvas, { transform: [{ scale: u }] }]}>
       <View style={s.eyes}>
@@ -25,7 +55,7 @@ export function BuddyFace({ expression, u, cheek, midnight, testID }: { expressi
           {closed ? <View style={s.closedEye}
             /> : arcs ? <View style={s.happyEye}
             /> : e === "sore" && i === 1 ? <View style={s.squint}
-            /> : <View style={[s.eye, sleepy && s.sleepyEye, e === "sick" && s.sickEye]}>{!sleepy && <View style={[s.glint, midnight && { backgroundColor: INK }]} />}</View>}
+            /> : <Animated.View style={[s.eye, sleepy && s.sleepyEye, e === "sick" && s.sickEye, !sleepy && eyeAnim]}>{!sleepy && <View style={[s.glint, midnight && { backgroundColor: INK }]} />}{!sleepy && <View style={[s.glintSmall, midnight && { backgroundColor: INK }]} />}</Animated.View>}
           {sleepy && <View style={s.lid} />}
         </View>)}
       </View>
@@ -51,7 +81,7 @@ const faceStyles = (ink: string, cheek: string) => StyleSheet.create({
   canvas: { position: "absolute", top: 0, left: 0, width: 64, height: 60, transformOrigin: "top left" },
   eyes: { position: "absolute", top: 20, left: 15, flexDirection: "row", gap: 16 },
   eyeSlot: { width: 9, height: 13, justifyContent: "center" },
-  eye: { width: 9, height: 13, borderRadius: 5, backgroundColor: ink, alignItems: "center", paddingTop: 2 },
+  eye: { width: 9, height: 13, borderRadius: 5, backgroundColor: ink, alignItems: "center", paddingTop: 2, transformOrigin: "center" },
   sleepyEye: { height: 7, borderRadius: 4, marginTop: 4 },
   sickEye: { opacity: 0.85 },
   lid: { position: "absolute", top: 3, left: -0.5, width: 10, height: 2.5, borderRadius: 2, backgroundColor: ink },
@@ -60,6 +90,7 @@ const faceStyles = (ink: string, cheek: string) => StyleSheet.create({
   fullMouth: { width: 11, height: 6, borderRadius: 5, borderWidth: 2, borderColor: ink },
   happyEye: { width: 11, height: 7, borderTopWidth: 2.4, borderLeftWidth: 2.4, borderRightWidth: 2.4, borderColor: ink, borderTopLeftRadius: 8, borderTopRightRadius: 8 },
   glint: { width: 3, height: 3, borderRadius: 2, backgroundColor: WHITE },
+  glintSmall: { position: "absolute", bottom: 2.5, right: 1.5, width: 1.6, height: 1.6, borderRadius: 1, backgroundColor: WHITE, opacity: 0.7 },
   brow: { position: "absolute", top: -4, width: 10, height: 2, backgroundColor: ink, borderRadius: 2 },
   cheeks: { position: "absolute", top: 33, left: 8, flexDirection: "row", gap: 30 },
   cheek: { width: 9, height: 5, borderRadius: 3, backgroundColor: cheek, opacity: 0.75 },

@@ -3,6 +3,7 @@ from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from core import ApiModel
 from pydantic import BaseModel, Field
 
 from core import db, current_user, tz_dep, now_utc, local_today
@@ -13,7 +14,7 @@ from mood import MOOD_OPTIONS, interpret_text, normalize_states
 router = APIRouter()
 
 
-class CheckinIn(BaseModel):
+class CheckinIn(ApiModel):
     states: list[str] = Field(default_factory=list, max_length=10)
     text: Optional[str] = Field(default=None, max_length=400)
 

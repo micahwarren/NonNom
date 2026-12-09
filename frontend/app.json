@@ -11,24 +11,21 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.nomappsllc.nomnom",
       "infoPlist": {
+        "CFBundleDisplayName": "NomNom",
         "NSCameraUsageDescription": "NomNom uses the camera to photograph meals and scan food barcodes.",
         "NSPhotoLibraryUsageDescription": "NomNom uses your photos so you can log a meal from a picture.",
         "NSUserNotificationsUsageDescription": "Meal, streak and friend reminders you choose to turn on.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "entitlements": {
-        "com.apple.security.application-groups": [
-          "group.com.nomappsllc.nomnom"
-        ]
-      },
-      "buildNumber": "2"
+      "usesAppleSignIn": true
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#FFF9F5"
+        "backgroundColor": "#000000"
       },
       "package": "com.nomappsllc.nomnom",
+      "versionCode": 104,
       "permissions": [
         "CAMERA",
         "POST_NOTIFICATIONS"
@@ -47,10 +44,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-image.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#FFF9F5"
+          "image": "./assets/images/splash-blank.png",
+          "imageWidth": 1,
+          "backgroundColor": "#FFF9F5",
+          "dark": {
+            "backgroundColor": "#13171F"
+          }
         }
       ],
       "expo-font",
@@ -83,12 +82,7 @@
           "color": "#FF7369"
         }
       ],
-      [
-        "@bacons/apple-targets",
-        {
-          "appleTeamId": "47LP6F2JXD"
-        }
-      ]
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true

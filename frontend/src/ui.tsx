@@ -80,13 +80,16 @@ export function ScreenHeader({ title, onBack, close, right, subtitle }: { title:
   const { styles: s } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   return (
+    // Sides size to their content (a "Premium" badge is wider than an icon button); the title is centered on the screen
+    // independently and padded so it can never sit under either side.
     <View style={[s.header, { paddingTop: insets.top + spacing.sm }]}>
-      <View style={{ width: 40 }}>{onBack && <IconButton name={close ? "close" : "chevron-back"} onPress={onBack} label={close ? "Close" : "Back"} testID="header-back" />}</View>
-      <View style={{ flex: 1, alignItems: "center" }}>
+      <View style={s.headerSide}>{onBack && <IconButton name={close ? "close" : "chevron-back"} onPress={onBack} label={close ? "Close" : "Back"} testID="header-back" />}</View>
+      <View pointerEvents="none" style={[s.headerCenter, { top: insets.top + spacing.sm }]}>
         <Text style={s.headerTitle} numberOfLines={1}>{title}</Text>
         {subtitle && <Text style={s.headerSub}>{subtitle}</Text>}
       </View>
-      <View style={{ width: 40, alignItems: "flex-end" }}>{right}</View>
+      <View style={{ flex: 1 }} />
+      <View style={[s.headerSide, { alignItems: "flex-end" }]}>{right}</View>
     </View>
   );
 }
@@ -123,17 +126,17 @@ export function MacroCard({ label, value, target, color, unit = "g", testID }: {
   );
 }
 
-export function StatCard({ label, value, sub, icon, color, testID, style }: { label: string; value: string; sub?: string; icon?: IconName; color?: string; testID?: string; style?: ViewStyle }) {
+export function StatCard({ label, value, sub, icon, color, testID, style, onPress }: { label: string; value: string; sub?: string; icon?: IconName; color?: string; testID?: string; style?: ViewStyle; onPress?: () => void }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
   color ??= colors.brandPrimary;
   return (
-    <Card style={[s.statCard, style ?? {}]} testID={testID}>
+    <Card style={[s.statCard, style ?? {}]} testID={testID} onPress={onPress}>
       <View style={s.statTop}>
         {icon && <View style={[s.statIcon, { backgroundColor: color + "22" }]}><Icon name={icon} size={16} color={color} /></View>}
-        <Text style={s.statLabel}>{label}</Text>
+        <Text style={s.statLabel} numberOfLines={1}>{label}</Text>
       </View>
-      <Text style={s.statValue}>{value}</Text>
-      {sub && <Text style={s.statSub}>{sub}</Text>}
+      <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{value}</Text>
+      <Text style={s.statSub} numberOfLines={1}>{sub ?? " "}</Text>
     </Card>
   );
 }
@@ -192,9 +195,9 @@ export function LoadingState({ message, rows = 3 }: { message?: string; rows?: n
 export function PremiumBadge({ small }: { small?: boolean }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
   return (
-    <View style={[s.premium, small && { paddingHorizontal: 6, paddingVertical: 2 }]}>
+    <View style={[s.premium, small && { paddingHorizontal: 8, paddingVertical: 4 }]} testID="premium-badge">
       <Icon name="sparkles" size={small ? 10 : 12} color={colors.onSurfaceInverse} />
-      <Text style={[s.premiumText, small && { fontSize: 10 }]}>Premium</Text>
+      <Text style={[s.premiumText, small && { fontSize: 10 }]} numberOfLines={1}>Premium</Text>
     </View>
   );
 }
@@ -239,7 +242,9 @@ export function MealPicker({ value, onChange }: { value: string; onChange: (m: "
 export function Field({ label, hint, style, ...rest }: TextInputProps & { label?: string; hint?: string }) {
   const { colors, styles: s } = useThemeStyles(createStyles);
   return (
-    <View style={{ gap: 6 }}>
+    // collapsable={false}: never let the New Architecture flatten/re-create the wrapper around a focused TextInput
+    // (that blurs it and the keyboard closes at once) — facebook/react-native#45798.
+    <View style={{ gap: 6 }} collapsable={false}>
       {label && <Text style={s.fieldLabel}>{label}</Text>}
       <TextInput placeholderTextColor={colors.muted} {...rest} style={[s.input, style]} />
       {hint && <Text style={s.fieldHint}>{hint}</Text>}
@@ -368,7 +373,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   sectionRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: spacing.sm },
   sectionTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface },
   sectionAction: { fontSize: fontSize.sm, fontWeight: "700", color: colors.brandPrimary },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, backgroundColor: colors.surface },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, backgroundColor: colors.surface, minHeight: 44 },
+  headerSide: { minWidth: 40, minHeight: 40, justifyContent: "center", flexShrink: 0 },
+  headerCenter: { position: "absolute", left: 92, right: 92, bottom: spacing.sm, alignItems: "center", justifyContent: "center", minHeight: 40 },
   headerTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface },
   headerSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 1 },
   macroCard: { flex: 1, padding: spacing.md, gap: 6 },
@@ -378,18 +385,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   macroValue: { fontSize: fontSize.xl, fontWeight: "800", color: colors.onSurface },
   macroTarget: { fontSize: fontSize.xs, fontWeight: "600", color: colors.muted },
   macroLeft: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600" },
-  statCard: { flex: 1, gap: 4, padding: spacing.md },
-  statTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statCard: { flex: 1, flexBasis: 0, minWidth: 0, gap: 4, padding: spacing.md, height: 112, justifyContent: "space-between" },
+  statTop: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   statIcon: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  statLabel: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary, textTransform: "uppercase", letterSpacing: 0.4 },
+  statLabel: { fontSize: fontSize.xs, fontWeight: "700", color: colors.textSecondary, textTransform: "uppercase", letterSpacing: 0.4, flexShrink: 1 },
   statValue: { fontSize: fontSize.xl, fontWeight: "800", color: colors.onSurface, marginTop: 2 },
   statSub: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: "600" },
   state: { alignItems: "center", paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl, gap: spacing.sm },
   stateIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", marginBottom: spacing.xs },
   stateTitle: { fontSize: fontSize.lg, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
   stateMsg: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
-  premium: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.premium, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
-  premiumText: { color: colors.onSurfaceInverse, fontSize: fontSize.xs, fontWeight: "800" },
+  premium: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: colors.premium, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, flexShrink: 0, alignSelf: "flex-start", minHeight: 24 },
+  premiumText: { color: colors.onSurfaceInverse, fontSize: fontSize.xs, fontWeight: "800", flexShrink: 0 },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, height: 36, borderRadius: radius.pill, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border },
   chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   chipText: { fontSize: fontSize.sm, fontWeight: "700", color: colors.onSurface },

@@ -1,7 +1,0 @@
-.env
-*.env
-.env.*
-tests/
-legacy/
-__pycache__/
-*.pyc
