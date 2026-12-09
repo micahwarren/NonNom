@@ -3,7 +3,7 @@
 This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy character that reacts to what you eat and how you feel. The app is live on the App Store. It was built and hosted on Emergent, and **the current goal is to move off Emergent onto infrastructure the owner controls, without losing any existing user data or purchase history.**
 
 ## Layout
-- `frontend/`: Expo (SDK 57) + expo-router app. Screens are in `app/` and shared code is in `src/`. The iOS widget target is in `targets/`.
+- `frontend/`: Expo (SDK 57) + expo-router app. Screens are in `app/` and shared code is in `src/`. The home-screen widget was removed in Oct 2026 at the owner's request.
   - API base URL: `EXPO_PUBLIC_BACKEND_URL` (`src/api.ts`, `src/push.ts`). It is **baked into shipped builds**.
   - Subscriptions: `react-native-purchases` (RevenueCat), entitlement `pro`, in `src/revenuecat.tsx` and `src/auth-context.tsx`.
 - `api/`: the new Next.js API (Vercel). `supabase/`: database schema, cron and auth email templates.
@@ -20,7 +20,7 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 | Photo storage | `core.py` `put_object_sync`/`get_object_sync` | Emergent object storage | Paths are stored in `food_logs.image_path` / `ai_usage.meta.image_path`. Copy objects to S3/R2 under the **same paths**. |
 | Push | `push.py`, `frontend/src/push.ts` | Emergent relay (SuprSend). Device tokens are **not** stored in our DB | The new backend must store tokens itself. The app re-registers on every open. |
 | RevenueCat setup | `memory/revenuecat.md` | Set up through Emergent's integration proxy | Confirm the RevenueCat project and the App Store Connect app belong to the owner's accounts. |
-| Bundle ID | `frontend/app.json` | **`com.nomappsllc.nomnom`** (confirmed in App Store Connect, Apple ID 6819464573; same ID on the Play app in RevenueCat). Widget app group `group.com.nomappsllc.nomnom` | **Never change it.** The repo used to say `com.emergent.healthbuddy.cfwaxa`, which was wrong. |
+| Bundle ID | `frontend/app.json` | **`com.nomappsllc.nomnom`** (confirmed in App Store Connect, Apple ID 6819464573; same ID on the Play app in RevenueCat). No widget or app group any more | **Never change it.** The repo used to say `com.emergent.healthbuddy.cfwaxa`, which was wrong. |
 | Legal copy | `backend/legal_docs.py` | Names Emergent as host/AI gateway/push relay | Update before cutover, bump the legal version. |
 
 ## Invariants for the migration
@@ -30,7 +30,7 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - Secrets live in `.env` files (gitignored). Never commit them.
 
 ## Owner facts (confirmed)
-- Company: Nom Apps LLC. Apple Team ID `47LP6F2JXD`. Widget bundle ID `com.nomappsllc.nomnom.NomWidget`. Live iOS version 1.0 (App Store ID 6819464573). The next build is 1.1.0. The owner holds their own Apple Developer account.
+- Company: Nom Apps LLC. Apple Team ID `47LP6F2JXD`. (The NomWidget extension was removed in Oct 2026.) Live iOS version 1.0 (App Store ID 6819464573). The next build is 1.1.0. The owner holds their own Apple Developer account.
 - RevenueCat project `proj14ab3918` is owned solely by the owner (no Emergent collaborators). As of Dec 2026: 0 active subscriptions, ~5 active customers per 28 days.
 
 ## New architecture (replaces Emergent; same as Buildly)
@@ -46,7 +46,8 @@ This workspace is dedicated to NomNom, a nutrition tracker with "Nom", a buddy c
 - **Builds:** EAS (owner `nom-apps-llc`, `frontend/eas.json`) and the GitHub Actions workflow `.github/workflows/testflight-hosted-mac.yml`.
 - **Migration:** `api/scripts/import-emergent.ts` reads the token-gated export endpoints in `backend/routes_migration.py`, which must be deployed on Emergent. The runbook is `MIGRATION.md`.
 - **Tests:** `cd api && npm test`. Needs a local Postgres at `TEST_DATABASE_URL`, default `postgresql://postgres@127.0.0.1:54329`. `tests/parity.test.ts` compares the TS logic against the original Python.
-- `backend/` is the old FastAPI app. It is kept for reference and for the Emergent export only.
+- `backend/` is the old FastAPI app as of **Oct 27, 2026** (the real live code, from the owner's private repo `micahwarren/NonNom-v1.0.1`, merged in Dec 2026). It is kept for reference and for the Emergent export only. The only additions on top of Emergent's code are `routes_migration.py` and its two hooks in `server.py`.
+- Sign in with Apple (added Oct 2026): the app uses `supabase.auth.signInWithIdToken` with the Apple provider; the profile is claimed by its confirmed email. Account deletion revokes the Apple token and erases the RevenueCat customer.
 
 ## Conventions
 - Dev-only endpoints are behind `ENABLE_DEV_TOOLS=true`.

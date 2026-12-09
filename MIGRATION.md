@@ -29,7 +29,9 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
    - Redirect URLs: add `nomnom://auth/callback` and `nomnom://auth/callback?next=reset`
 5. Go to **Authentication → Emails → Templates**. Paste each template from `supabase/email-templates/` (Confirm signup, Reset password). The subject line is in the comment at the top of each file.
    - These emails contain a **6-digit code** that the user types into the app, so they work even when the email is opened on a computer. Under **Authentication → Sign In / Providers → Email**, check that the email OTP length is **6**.
-6. Set up emails through Resend, replacing SendGrid. Supabase's built-in sender is limited to a few emails an hour.
+6. Turn on **Sign in with Apple** (the app has had it since October): **Authentication → Sign In / Providers → Apple** → enable, and under **Client IDs** enter `com.nomappsllc.nomnom`. No secret key is needed for sign-in from the iPhone app.
+7. Apply `supabase/migrations/2026-12-09-emergent-october.sql` in the SQL Editor (tables and columns Emergent added in October). On a brand-new project, `setup.sql` already includes them.
+8. Set up emails through Resend, replacing SendGrid. Supabase's built-in sender is limited to a few emails an hour.
    1. Create an account at resend.com and add your domain. Then add the DNS records Resend shows you.
    2. Create an API key in Resend.
    3. In Supabase, go to **Authentication → Emails → SMTP Settings** and turn on custom SMTP:
@@ -56,11 +58,14 @@ Everyone keeps their account. Every user keeps the same ID, which is also their 
 5. Still in RevenueCat, open the iOS app settings and check that the **In-App Purchase key (P8)** is uploaded.
 
 ## 4. Practice copy from Emergent
-This step needs the export endpoints from this branch running on Emergent.
-1. On Emergent:
-   1. Deploy this branch.
-   2. Set `MIGRATION_EXPORT_TOKEN` to a random value of 32 or more characters.
-   3. Redeploy.
+This step needs the export endpoints running on Emergent. **Don't deploy this branch to Emergent**: Emergent's own code is newer for the old backend. Copy in only the two files that add the export:
+1. In Emergent, open the code view (`</>`) → **Terminal**, and run:
+   ```bash
+   cd /app/backend && cp server.py server.py.bak && for f in routes_migration.py server.py; do curl -fsSL -o $f https://raw.githubusercontent.com/micahwarren/NonNom/claude/eloquent-mendel-qjz14j/backend/$f; done && python3 -c "import ast;ast.parse(open('server.py').read())" && echo OK
+   ```
+   `server.py` here is Emergent's Oct 27 file plus the export router and the maintenance switch, nothing else.
+2. In Emergent's environment settings, set `MIGRATION_EXPORT_TOKEN` to a random value of 32 or more characters.
+3. Republish (Deploy) on Emergent.
 2. On your computer, create `api/.env.local` with these values:
    - `EMERGENT_URL`
    - `MIGRATION_EXPORT_TOKEN`
@@ -79,7 +84,7 @@ This step needs the export endpoints from this branch running on Emergent.
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - The two RevenueCat public keys
-3. Run `npx eas-cli credentials` once for iOS to set up signing for `com.nomappsllc.nomnom` and the widget `com.nomappsllc.nomnom.NomWidget`, plus the push key.
+3. Run `npx eas-cli credentials` once for iOS to set up signing for `com.nomappsllc.nomnom` plus the push key (the widget was removed in October, so there is no widget target).
 4. In GitHub, go to **Settings → Secrets → Actions** and add `EXPO_TOKEN`. Create it at expo.dev → Access tokens.
 5. In GitHub, go to **Actions → "TestFlight on a hosted Mac" → Run workflow**.
 6. Test the TestFlight build against the practice copy:
