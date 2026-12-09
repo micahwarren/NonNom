@@ -57,7 +57,11 @@ export let exchangeCodeForRefreshToken = async (code: string): Promise<string | 
   if (!secret || !code) return null;
   try {
     const r = await postForm(TOKEN_URL, { client_id: appleClientId(), client_secret: secret, code, grant_type: "authorization_code" });
-    return r.status === 200 ? ((await r.json())?.refresh_token ?? null) : null;
+    if (r.status === 200) return (await r.json())?.refresh_token ?? null;
+    // invalid_grant = our credentials are fine but the code is bad/used; invalid_client = check the APPLE_* settings.
+    const err = await r.json().then(j => String(j?.error ?? ""), () => "");
+    log.warn("Apple code exchange failed", `${r.status} ${err.slice(0, 40)}`);
+    return null;
   } catch {
     return null;
   }
