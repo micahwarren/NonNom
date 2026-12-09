@@ -88,7 +88,7 @@ post("/social/friends/request", async ({ user, body }) => {
     if (existing.status === "accepted") throw new HttpError(409, "You're already friends");
     if (existing.requester !== u.id) { // they asked first -> accept
       await db`update friendships set status = 'accepted', accepted_at = ${nowUtc()} where id = ${existing.id}`;
-      await notifyUserId(target.id, "friend_activity", "New friend", `@${u.username} accepted your friend request`, "/friends?tab=friends");
+      await notifyUserId(target.id, "friend_activity", "New friend! 🎉", `@${u.username} accepted your friend request! 🤝`, "/friends?tab=friends");
       return { status: "friends", request_id: existing.id };
     }
     throw new HttpError(409, "Request already sent");
@@ -98,7 +98,7 @@ post("/social/friends/request", async ({ user, body }) => {
   const id = newId();
   await db`insert into friendships (id, users, pair_key, requester, status, created_at)
     values (${id}, ${[u.id, target.id]}, ${key}, ${u.id}, 'pending', ${nowUtc()})`;
-  await notifyUserId(target.id, "friend_activity", "Friend request", `@${u.username} wants to be friends`, "/friends?tab=friends");
+  await notifyUserId(target.id, "friend_activity", "Friend request! 👋", `@${u.username} wants to be friends! 💛`, "/friends?tab=friends");
   return { status: "outgoing", request_id: id };
 }, 201);
 
@@ -108,7 +108,7 @@ post("/social/friends/:request_id/accept", async ({ user, params }) => {
   const [r] = await sql()`select * from friendships where id = ${rid} and ${u.id} = any(users) and status = 'pending'`;
   if (!r || r.requester === u.id) throw new HttpError(404, "Request not found");
   await sql()`update friendships set status = 'accepted', accepted_at = ${nowUtc()} where id = ${r.id}`;
-  await notifyUserId(r.requester, "friend_activity", "New friend", `@${u.username} accepted your friend request`, "/friends?tab=friends");
+  await notifyUserId(r.requester, "friend_activity", "New friend! 🎉", `@${u.username} accepted your friend request! 🤝`, "/friends?tab=friends");
   return { status: "friends" };
 });
 
@@ -235,7 +235,8 @@ post("/social/posts/:post_id/react", async ({ user, params, body }) => {
   await sql()`update social_posts set reactions = ${json([...others, { user_id: u.id, type, at: pyIso(nowUtc()) }])} where id = ${p.id}`;
   if (p.user_id !== u.id) {
     const label = ({ high_five: "high-fived", nice: "liked", fire: "hyped" } as Record<string, string>)[type] ?? "reacted to";
-    await notifyUserId(p.user_id, "friend_activity", "High five!", `@${u.username} ${label} your post: ${String(p.text ?? "").slice(0, 60)}`, "/friends", `${p.id}:${u.id}:${type}`);
+    const emoji = ({ high_five: "🙌", nice: "👍", fire: "🔥" } as Record<string, string>)[type] ?? "💬";
+    await notifyUserId(p.user_id, "friend_activity", `High five! ${emoji}`, `@${u.username} ${label} your post: "${String(p.text ?? "").slice(0, 60)}" ${emoji}`, "/friends", `${p.id}:${u.id}:${type}`);
   }
   return { my_reaction: type };
 });

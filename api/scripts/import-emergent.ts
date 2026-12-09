@@ -14,6 +14,7 @@
 // 2. Upserts rows into Postgres with the SAME IDs (a user's ID is also their RevenueCat app user ID).
 // 3. Creates a Supabase login for every user with the same email. Existing password hashes (argon2) are imported
 //    when Supabase accepts them, so people keep their passwords; anyone else uses "Forgot password?" once.
+//    Sign in with Apple accounts (no password) just sign in with Apple again: they are listed separately, not as resets.
 // 4. Copies meal photos into the private meal-photos bucket under the same paths.
 import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,8 +43,11 @@ const TABLES: Record<string, string> = {
   ai_usage: "ai_usage", analytics_events: "analytics_events", mood_checkins: "mood_checkins", saved_meals: "saved_meals",
   friendships: "friendships", blocks: "blocks", referrals: "referrals", social_posts: "social_posts",
   push_tokens: "push_tokens", push_log: "push_log", billing_events: "billing_events",
+  target_history: "target_history", // which goal applied on each past day (consistency stats)
+  deletion_retry: "deletion_retry", // RevenueCat erasures still owed for already-deleted accounts
 };
-const SKIP = new Set(["search_cache", "product_cache"]);
+// Caches are rebuilt on demand; auth_rate_limits belonged to Emergent's own password login (Supabase Auth replaces it).
+const SKIP = new Set(["search_cache", "product_cache", "usda_portions", "auth_rate_limits"]);
 const ORDER = Object.keys(TABLES); // profiles first: everything else points at a profile
 
 async function exportGet(path: string): Promise<Response> {
@@ -101,6 +105,13 @@ async function download(): Promise<Record<string, any[]>> {
   return all;
 }
 
+/** Apple subject id of an Emergent Sign in with Apple account (users.auth_providers[{provider: "apple", subject}]). */
+function appleSubject(u: Record<string, any>): string | null {
+  for (const p of Array.isArray(u.auth_providers) ? u.auth_providers : [])
+    if (p && typeof p === "object" && p.provider === "apple" && p.subject) return String(p.subject);
+  return u.apple_sub ? String(u.apple_sub) : null;
+}
+
 type Col = { name: string; type: string; nullable: boolean; hasDefault: boolean };
 
 function jsonSafe(v: any): any {
@@ -125,15 +136,18 @@ function toColumn(value: any, col: Col): any {
 
 async function main() {
   const data = await download();
-  // The old backend seeded a demo login with a published password. Never carry it into production.
-  const SKIP_EMAILS = new Set(["demo@nomnom.app"]);
-  const skipped = new Set((data.users ?? []).filter(u => SKIP_EMAILS.has(String(u.email ?? "").toLowerCase())).map(u => String(u._id)));
+  // Test accounts never reach production: the seeded @nomnom.app logins (demo, nomvis, showcase, alex, ...; the demo one
+  // had a published password) and every @example.com address used by test runs. Their logs, posts and friendships go too.
+  const isTestEmail = (e: string) => /@(nomnom\.app|example\.com)$/.test(e);
+  const testUsers = (data.users ?? []).filter(u => isTestEmail(String(u.email ?? "").trim().toLowerCase()));
+  const skipped = new Set(testUsers.map(u => String(u._id)));
   if (skipped.size) {
+    writeFileSync(join(OUT, "skipped-test-accounts.txt"), testUsers.map(u => String(u.email).toLowerCase()).sort().join("\n") + "\n");
     for (const coll of Object.keys(data)) {
       data[coll] = (data[coll] ?? []).filter((d: any) => !skipped.has(String(d._id)) && !skipped.has(String(d.user_id ?? ""))
         && !(Array.isArray(d.users) && d.users.some((x: unknown) => skipped.has(String(x)))));
     }
-    console.log(`Skipping ${skipped.size} demo account(s) and their data.`);
+    console.log(`Skipping ${skipped.size} test account(s) and their data (list: ./${OUT}/skipped-test-accounts.txt).`);
   }
   if (DRY) { console.log(`\nDry run: downloaded to ./${OUT}. Nothing written to Supabase.`); return; }
 
@@ -157,16 +171,28 @@ async function main() {
     const cols: Col[] = (await sql`select column_name as name, data_type as type, is_nullable = 'YES' as nullable, column_default is not null as "hasDefault"
       from information_schema.columns where table_schema = 'public' and table_name = ${table}`) as any;
     const byName = new Map(cols.map(c => [c.name, c]));
-    const pk = table === "push_log" ? ["user_id", "kind", "day"] : ["id"];
+    // Tables whose natural key is unique too upsert on it, so a re-run never collides with a row the new API created.
+    const pk = table === "push_log" ? ["user_id", "kind", "day"]
+      : table === "target_history" ? ["user_id", "effective_from"]
+      : table === "deletion_retry" ? ["provider", "app_user_id"] : ["id"];
     const dropped = new Map<string, number>();
     let skipped = 0;
     const rows: Record<string, any>[] = [];
     for (const d of docs) {
       const src: Record<string, any> = { ...d, id: d._id };
       delete src._id;
-      if (table === "profiles") { delete src.password_hash; delete src.auth_user_id; }
+      if (table === "profiles") {
+        // Sign in with Apple: keep the Apple subject id (lib/auth.ts claims the profile by it; account deletion revokes the
+        // stored Apple refresh token). apple_link_open lets that Apple identity take over the email login created below if
+        // Supabase ends up giving it a separate login (e.g. a Hide My Email address that differs from the stored one).
+        src.has_password = Boolean(src.password_hash);
+        const apple = appleSubject(src);
+        if (apple) { src.apple_sub = apple; src.apple_link_open = true; }
+        delete src.password_hash; delete src.auth_user_id;
+      }
       if (table === "friendships" && Array.isArray(src.users)) src.pair_key = [...src.users].map(String).sort().join(":");
       if (table === "push_log") delete src.id;
+      if (table === "deletion_retry") src.app_user_id = String(src.app_user_id ?? "");
       const owner = src.user_id ?? src.blocker;
       if (table !== "profiles" && owner !== undefined && !userIds.has(owner)) { skipped++; continue; } // belongs to a deleted account
       const row: Record<string, any> = {};
@@ -201,11 +227,24 @@ async function main() {
   }
 
   // Logins. The profile is linked to its login by email on first sign-in too, so a failure here is recoverable.
-  let withPassword = 0, needReset = 0, existed = 0;
+  let withPassword = 0, needReset = 0, existed = 0, appleUsers = 0;
   const resetList: string[] = [];
+  const appleList: string[] = [];
   for (const u of data.users ?? []) {
     const email = String(u.email ?? "").trim().toLowerCase();
     if (!email) continue;
+    if (!u.password_hash && appleSubject(u)) {
+      // Apple-only account: a confirmed, password-less login with the same email. Signing in with Apple links to it
+      // (Supabase matches the verified email) or claims the profile by Apple subject id. Never a password reset.
+      appleUsers++; appleList.push(email);
+      const res = await supa.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name: u.name ?? "", migrated_from: "emergent" } });
+      if (res.error) {
+        if (!/already|registered|exists/i.test(res.error.message)) console.log(`  ! login for ${email} (Apple) failed: ${res.error.message}`);
+        continue;
+      }
+      if (res.data.user) await sql`update profiles set auth_user_id = ${res.data.user.id} where id = ${u._id} and auth_user_id is null`;
+      continue;
+    }
     const base = { email, email_confirm: true, user_metadata: { name: u.name ?? "", migrated_from: "emergent" } };
     let res = u.password_hash ? await supa.auth.admin.createUser({ ...base, password_hash: u.password_hash } as any) : null;
     if (res && !res.error) withPassword++;
@@ -220,9 +259,11 @@ async function main() {
     }
     if (res?.data.user) await sql`update profiles set auth_user_id = ${res.data.user.id} where id = ${u._id} and auth_user_id is null`;
   }
-  const loginLine = `logins: ${withPassword} kept their password, ${needReset} need "Forgot password?", ${existed} already existed`;
+  const loginLine = `logins: ${withPassword} kept their password, ${needReset} need "Forgot password?", ${existed} already existed, `
+    + `${appleUsers} Apple sign-in users (sign in with Apple as before; no reset needed)`;
   console.log(loginLine); report.push(loginLine);
   if (resetList.length) writeFileSync(join(OUT, "needs-password-reset.txt"), resetList.join("\n") + "\n");
+  if (appleList.length) writeFileSync(join(OUT, "apple-sign-in-users.txt"), appleList.join("\n") + "\n");
 
   // Photos.
   const doneFile = join(OUT, "photos-done.txt");

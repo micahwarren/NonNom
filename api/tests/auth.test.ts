@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { setPremiumLookupForTests } from "../lib/routes/billing";
 import { freshDb, account, call, objects, type TestDb } from "./harness";
 import { setSupabaseForTests } from "../lib/core";
+import { retryPendingDeletions, setRevenueCatDeleteForTests } from "../lib/revenuecatErase";
+import { setAppleForTests } from "../lib/apple";
 
 let db: TestDb;
 const deletedAuth: string[] = [];
@@ -97,10 +99,66 @@ test("DELETE /me removes data, photos and the login", async () => {
   const photo = `nomnom/uploads/${me.id}/11111111-2222-3333-4444-555555555555.jpg`;
   await db.sql`insert into food_logs (id, user_id, name, image_path) values ('65b000000000000000000009', ${me.id}, 'Toast', ${photo})`;
   objects.set(photo, { data: new Uint8Array([1]), contentType: "image/jpeg" });
+  // A scan that was never logged still leaves a photo in the upload folder: it goes too.
+  const stray = `nomnom/uploads/${me.id}/99999999-2222-3333-4444-555555555555.jpg`;
+  objects.set(stray, { data: new Uint8Array([2]), contentType: "image/jpeg" });
+  await db.sql`update profiles set apple_refresh_token = 'rt-123' where id = ${me.id}`;
+  const erased: string[] = [];
+  setRevenueCatDeleteForTests(async id => { erased.push(id); return [true, "deleted"]; });
+  const revoked: string[] = [];
+  setAppleForTests({ revoke: async tok => { revoked.push(tok); return true; } });
   const r = await call("DELETE", "/me", { token: t });
-  assert.deepEqual(r.data, { deleted: true });
+  assert.deepEqual(r.data, { deleted: true, photos_erased: 2, revenuecat: "deleted" });
   assert.equal((await db.sql`select 1 from profiles where id = ${me.id}`).length, 0);
   assert.equal((await db.sql`select 1 from food_logs where user_id = ${me.id}`).length, 0);
   assert.equal(objects.has(photo), false);
+  assert.equal(objects.has(stray), false);
   assert.equal(deletedAuth.length, 1);
+  assert.deepEqual(erased, [me.id]); // RevenueCat app user ID == account id
+  assert.deepEqual(revoked, ["rt-123"]);
+});
+
+test("RevenueCat erasure: queued when RevenueCat fails, retried by the cron sweep with backoff", async () => {
+  const t = account("d2@x.com");
+  const me = (await call("GET", "/auth/me", { token: t })).data;
+  setRevenueCatDeleteForTests(async () => [false, "http_503"]);
+  setAppleForTests({ revoke: async () => { throw new Error("apple down"); } }); // never blocks the deletion
+  const r = await call("DELETE", "/me", { token: t });
+  assert.deepEqual(r.data, { deleted: true, photos_erased: 0, revenuecat: "pending" });
+  const [row] = await db.sql`select attempts, last_error, next_attempt_at from deletion_retry where app_user_id = ${me.id}`;
+  assert.deepEqual([row.attempts, row.last_error], [1, "http_503"]);
+  assert.ok(row.next_attempt_at > new Date());
+  assert.equal(await retryPendingDeletions(), 0); // backoff not elapsed yet
+  await db.sql`update deletion_retry set next_attempt_at = now() - interval '1 minute' where app_user_id = ${me.id}`;
+  setRevenueCatDeleteForTests(async () => [true, "deleted"]);
+  assert.equal(await retryPendingDeletions(), 1);
+  assert.equal((await db.sql`select 1 from deletion_retry where app_user_id = ${me.id}`).length, 0);
+  setAppleForTests({ revoke: async () => true });
+});
+
+test("Apple sign-in: claims a migrated Apple profile by subject id; stores the refresh token", async () => {
+  const id = "65a1b2c3d4e5f60718293a99";
+  await db.sql`insert into profiles (id, email, name, plan, apple_sub, has_password, apple_link_open, auth_providers)
+    values (${id}, 'abc@privaterelay.appleid.com', 'Appler', 'free', '001234.abcd', false, true, ${db.sql.json([{ provider: "apple", subject: "001234.abcd" }])})`;
+  // Supabase gave this Apple identity a different email than Emergent stored: the subject id still finds the profile.
+  const t = account("other@icloud.com", {}, { auth: {
+    app_metadata: { provider: "apple", providers: ["apple"] },
+    identities: [{ provider: "apple", id: "001234.abcd", identity_data: { sub: "001234.abcd", email: "other@icloud.com" } }],
+  } });
+  const r = await call("GET", "/auth/me", { token: t });
+  assert.equal(r.data.id, id);
+  assert.deepEqual([r.data.auth_providers, r.data.has_password], [["apple"], false]);
+  const [p] = await db.sql`select apple_link_open, auth_user_id from profiles where id = ${id}`;
+  assert.equal(p.apple_link_open, false);
+  assert.ok(p.auth_user_id);
+  // A different Apple identity can't take it afterwards.
+  const t2 = account("thief@x.com", {}, { auth: { app_metadata: { provider: "apple" }, identities: [{ provider: "apple", id: "001234.abcd", identity_data: { sub: "001234.abcd" } }] } });
+  assert.notEqual((await call("GET", "/auth/me", { token: t2 })).data.id, id);
+
+  setAppleForTests({ exchange: async code => (code === "good-code-123456" ? "rt-new" : null) });
+  let x = await call("POST", "/me/apple/authorization-code", { token: t, body: { authorization_code: "good-code-123456" } });
+  assert.deepEqual([x.status, x.data], [200, { stored: true }]);
+  assert.equal((await db.sql`select apple_refresh_token from profiles where id = ${id}`)[0].apple_refresh_token, "rt-new");
+  x = await call("POST", "/me/apple/authorization-code", { token: t, body: { authorization_code: "bad-code-1234567" } });
+  assert.deepEqual(x.data, { stored: false });
 });

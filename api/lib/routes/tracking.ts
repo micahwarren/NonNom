@@ -4,14 +4,18 @@ import {
   HttpError, MEALS, addDays, dayBounds, env, inferMeal, json, localToday, log, newId, nowUtc, oid,
   parseDay, pyInt, pyIso, pyRound, sql, toLocalDay,
 } from "../core";
-import { del, get, invalid, post, qInt, v } from "../router";
+import { del, get, invalid, patch, post, qInt, v } from "../router";
+import { aiJson } from "../ai";
+import { aiFinish, aiStart } from "../aiUsage";
+import { MET_TABLE, caloriesBurned, catalog, displayName, intensityFromPace, levelsOut, resolve } from "../exerciseMet";
 import { reloadUser, type User } from "../auth";
 import { isPremium } from "../aiUsage";
 import { reactToLog } from "../buddyReactions";
 import {
-  ACHIEVEMENTS, COSMETICS, COSMETIC_BY_ID, SCORE_EXPLANATION, buildDaySummary, checkAchievements, cosmeticAvailable,
-  effectiveStreak, equippedFor, freezeStatus, touchStreak, userTargets,
+  CONSISTENCY_TOLERANCE_KCAL, COSMETICS, COSMETIC_BY_ID, SCORE_EXPLANATION, buildDaySummary, checkAchievements, cosmeticAvailable,
+  effectiveStreak, equippedFor, exerciseAddsCalories, freezeStatus, isConsistentDay, targetHistory, targetsForDay, touchStreak, userTargets,
 } from "../nutrition";
+import { ACHIEVEMENTS, computeMetrics, progressFor } from "../achievements";
 import { getObject } from "../storage";
 import { foodOut, loggedAtFor } from "./food";
 
@@ -42,6 +46,36 @@ del("/water/:id", async ({ user, params, tz }) => {
   });
 });
 
+// Take water back off a day's total (e.g. an accidental extra cup). Newest entries go first; an entry larger than what's
+// left to remove is shrunk rather than deleted, so the total drops by exactly the requested amount (or to 0). Deliberately
+// quiet: no Nom reaction, it is an "oops" correction, not a log.
+post("/water/remove", async ({ user, body, tz }) => {
+  const u = await user();
+  const b = await body();
+  const amount = v.num(b, "amount_ml", { int: true, min: 50, max: 2000 });
+  const loggedDate = v.optStr(b, "logged_date") ?? null; // the day being viewed (YYYY-MM-DD); defaults to today
+  if (loggedDate) loggedAtFor(loggedDate, tz); // same any-past-day-up-to-tomorrow rule as logging
+  const day = loggedDate ? parseDay(loggedDate) : localToday(tz);
+  const [start, end] = dayBounds(day, tz);
+  return sql().begin(async db => {
+    const logs = await db<Row[]>`select id, amount_ml from water_logs where user_id = ${u.id} and logged_at >= ${start} and logged_at < ${end}
+      order by logged_at desc, id desc limit 200 for update`;
+    let remaining = amount, removed = 0;
+    for (const l of logs) {
+      if (remaining <= 0) break;
+      if (l.amount_ml <= remaining) {
+        await db`delete from water_logs where id = ${l.id}`;
+        removed += l.amount_ml; remaining -= l.amount_ml;
+      } else {
+        await db`update water_logs set amount_ml = amount_ml - ${remaining} where id = ${l.id}`;
+        removed += remaining; remaining = 0;
+      }
+    }
+    const total = logs.reduce((t, l) => t + Number(l.amount_ml), 0) - removed;
+    return { removed_ml: removed, water_ml: total };
+  });
+});
+
 get("/water", async ({ user, tz }) => {
   const u = await user();
   const [start, end] = dayBounds(localToday(tz), tz);
@@ -57,11 +91,7 @@ post("/weight", async ({ user, body, tz }) => {
   const weight = v.num(b, "weight_kg", { min: 30, max: 350 });
   const loggedDate = v.optStr(b, "logged_date");
   return reactToLog("weight", u, tz, async () => {
-    let when = nowUtc();
-    if (loggedDate) {
-      const d = parseDay(loggedDate);
-      if (d !== localToday(tz)) when = new Date(dayBounds(d, tz)[0].getTime() + 12 * 3600_000);
-    }
+    const when = loggedAtFor(loggedDate, tz);
     const id = newId();
     const kg = pyRound(weight, 2);
     await sql()`insert into weight_logs (id, user_id, weight_kg, logged_at, source) values (${id}, ${u.id}, ${kg}, ${when}, 'manual')`;
@@ -79,23 +109,167 @@ del("/weight/:id", async ({ user, params, tz }) => {
   });
 });
 
+const EXERCISE_SYSTEM =
+  "You interpret a short exercise description. Return ONLY JSON: " +
+  `{"activity_key": one of ${pyJsonList(Object.keys(MET_TABLE))}, "intensity": string|null, "duration_min": number|null, ` +
+  '"distance_km": number|null, "details": short string}. ' +
+  "intensity must be one of the level keys for that activity when the text implies it (e.g. brisk, vigorous, game, competitive, " +
+  "hatha, power) else null. Convert hours to minutes and miles to km. Never guess a duration that isn't stated or implied. " +
+  "Never output calories.";
+
+function pyJsonList(xs: string[]) { return "[" + xs.map(x => JSON.stringify(x)).join(", ") + "]"; }
+
+/** Current profile weight, or null. A body weight is never assumed: MET estimates need the real one. */
+function exerciseWeight(u: User): number | null {
+  const w = (u.profile as Row | null)?.weight_kg;
+  return w ? Number(w) : null;
+}
+
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const cp = (s: string, n: number) => Array.from(s).slice(0, n).join("");
+
+export function exerciseOut(d: Row) {
+  return {
+    id: d.id, activity: d.activity, duration_min: d.duration_min, calories_burned: d.calories_burned ?? null,
+    activity_key: d.activity_key ?? null, intensity: d.intensity ?? null, met: d.met ?? null, details: d.details ?? null,
+    intensity_display: d.activity_key && d.intensity ? displayName(d.activity_key, d.intensity) : (d.intensity || null),
+    source: d.source ?? "manual", user_corrected: Boolean(d.user_corrected),
+    logged_at: d.logged_at instanceof Date ? pyIso(d.logged_at) : d.logged_at,
+  };
+}
+
+// AI maps text to activity/intensity/duration; calories are computed here from MET × weight × hours.
+post("/exercise/parse", async ({ user, body, tz }) => {
+  const u = await user();
+  const text = v.str(await body(), "text", { min: 3, max: 500 });
+  const usageId = await aiStart(u, "exercise_parse", tz);
+  let parsed: any;
+  try {
+    parsed = await aiJson(EXERCISE_SYSTEM, text, { model: "gpt-5.4-mini" });
+  } catch (e) {
+    log.error("exercise parse failed", e);
+    await aiFinish(usageId, "error", { error: String((e as Error)?.message ?? e).slice(0, 200) });
+    throw new HttpError(503, "Couldn't understand that workout. Try 'walked 45 minutes' or pick an activity manually.");
+  }
+  if (!isObj(parsed)) parsed = {};
+  const rawDur = parsed.duration_min, rawDist = parsed.distance_km;
+  const duration = isNum(rawDur) && rawDur >= 1 && rawDur <= 600 ? pyRound(rawDur) : null;
+  const distance = isNum(rawDist) && rawDist > 0 && rawDist < 500 ? rawDist : null;
+  const act = String(parsed.activity_key || "other");
+  const intensity = typeof parsed.intensity === "string" ? parsed.intensity : null;
+  const paceLevel = distance && duration ? intensityFromPace(act, distance, duration) : null;
+  const [key, lvl, met, label, assumed] = resolve(act, paceLevel || intensity);
+  const weightKg = exerciseWeight(u);
+  const assumptions: string[] = [];
+  if (assumed) assumptions.push(`Intensity not stated — assumed ${displayName(key, lvl)} (${label}).`);
+  if (paceLevel) assumptions.push(`Pace from your distance and time → ${label}.`);
+  if (key === "other") assumptions.push("Activity not in our table — using a general effort value.");
+  await aiFinish(usageId, "ok", { activity: key, has_duration: duration !== null });
+  return {
+    activity: MET_TABLE[key].name, activity_key: key, intensity: lvl, intensity_label: label, intensity_display: displayName(key, lvl), met,
+    duration_min: duration, needs_duration: duration === null, needs_weight: weightKg === null, distance_km: distance,
+    details: cp(String(parsed.details || ""), 200), weight_kg: weightKg,
+    calories_burned: duration && weightKg ? caloriesBurned(met, weightKg, duration) : null,
+    assumptions, method: "MET × body weight (kg) × hours — Compendium of Physical Activities",
+    levels: levelsOut(key),
+  };
+});
+
+// Deterministic re-estimate when the person changes duration/intensity on the confirm screen (no AI).
+post("/exercise/estimate", async ({ user, body }) => {
+  const u = await user();
+  const b = await body();
+  const activityKey = v.str(b, "activity_key", { max: 40 });
+  const intensity = v.optStr(b, "intensity", { max: 30 }) ?? null;
+  const duration = v.num(b, "duration_min", { int: true, min: 1, max: 600 });
+  const [key, lvl, met, label] = resolve(activityKey, intensity);
+  const weightKg = exerciseWeight(u);
+  return {
+    activity_key: key, intensity: lvl, intensity_label: label, intensity_display: displayName(key, lvl), met, weight_kg: weightKg,
+    needs_weight: weightKg === null, calories_burned: weightKg ? caloriesBurned(met, weightKg, duration) : null,
+  };
+});
+
+get("/exercise/catalog", async ({ user }) => {
+  await user();
+  return { activities: catalog() };
+});
+
+get("/exercise", async ({ user, query, tz }) => {
+  const u = await user();
+  const raw = query.get("date");
+  const day = raw ? parseDay(raw) : localToday(tz);
+  const [start, end] = dayBounds(day, tz);
+  const docs = await sql()<Row[]>`select * from exercise_logs where user_id = ${u.id} and logged_at >= ${start} and logged_at < ${end}
+    order by logged_at desc, id desc limit 100`;
+  return { items: docs.map(exerciseOut), total_burned: docs.reduce((t, d) => t + Number(d.calories_burned ?? 0), 0) };
+});
+
 post("/exercise", async ({ user, body, tz }) => {
   const u = await user();
   const b = await body();
   const fields = {
     activity: v.str(b, "activity", { min: 1, max: 60 }),
     duration_min: v.num(b, "duration_min", { int: true, min: 1, max: 600 }),
-    calories_burned: v.num(b, "calories_burned", { int: true, min: 0, max: 5000 }),
+    // null = logged without a personalised estimate (no weight on file)
+    calories_burned: v.optNum(b, "calories_burned", { int: true, min: 0, max: 5000 }) ?? null,
+    activity_key: v.optStr(b, "activity_key", { max: 40 }) ?? null,
+    intensity: v.optStr(b, "intensity", { max: 30 }) ?? null,
+    met: v.optNum(b, "met", { min: 0.5, max: 25 }) ?? null,
+    details: v.optStr(b, "details", { max: 200 }) ?? null,
+    source: v.oneOf(b, "source", ["manual", "ai"] as const, "manual"),
+    user_corrected: v.optBool(b, "user_corrected") ?? false,
   };
   const loggedDate = v.optStr(b, "logged_date") ?? null;
+  if (loggedDate) loggedAtFor(loggedDate, tz);
   return reactToLog("exercise", u, tz, async () => {
-    const now = loggedDate ? loggedAtFor(loggedDate, tz) : nowUtc();
-    const id = newId(now);
-    await sql()`insert into exercise_logs (id, user_id, activity, duration_min, calories_burned, logged_at)
-      values (${id}, ${u.id}, ${fields.activity}, ${fields.duration_min}, ${fields.calories_burned}, ${now})`;
-    return { id, ...fields, logged_at: pyIso(now) };
+    const now = loggedAtFor(loggedDate, tz);
+    const doc = { id: newId(now), user_id: u.id, ...fields, logged_at: now };
+    const db = sql();
+    await db`insert into exercise_logs ${db(doc as never)}`;
+    const unlocked = await checkAchievements(u, tz);
+    return { ...exerciseOut(doc), unlocked };
   });
 }, 201);
+
+patch("/exercise/:log_id", async ({ user, params, body, tz }) => {
+  const u = await user();
+  const id = oid(params.log_id, "log id");
+  const b = await body();
+  const given: Row = Object.fromEntries(Object.entries({
+    activity: v.optStr(b, "activity", { min: 1, max: 60 }),
+    duration_min: v.optNum(b, "duration_min", { int: true, min: 1, max: 600 }),
+    calories_burned: v.optNum(b, "calories_burned", { int: true, min: 0, max: 5000 }),
+    intensity: v.optStr(b, "intensity", { max: 30 }),
+    details: v.optStr(b, "details", { max: 200 }),
+  }).filter(([, x]) => x != null));
+  return reactToLog("exercise", u, tz, async () => {
+    const db = sql();
+    const [existing] = await db<Row[]>`select * from exercise_logs where id = ${id} and user_id = ${u.id}`;
+    if (!existing) throw new HttpError(404, "Entry not found");
+    if (!Object.keys(given).length) return exerciseOut(existing);
+    const updates: Row = { ...given };
+    // Duration/intensity changes re-derive calories from MET unless the person typed calories themselves.
+    const weightKg = exerciseWeight(u);
+    if (!("calories_burned" in updates) && ("duration_min" in updates || "intensity" in updates) && existing.activity_key && weightKg) {
+      const [, lvl, met] = resolve(existing.activity_key, updates.intensity ?? existing.intensity);
+      Object.assign(updates, { intensity: lvl, met, calories_burned: caloriesBurned(met, weightKg, updates.duration_min ?? existing.duration_min) });
+    }
+    if ("calories_burned" in given) updates.user_corrected = true;
+    await db`update exercise_logs set ${db(updates as never)} where id = ${id}`;
+    const [row] = await db<Row[]>`select * from exercise_logs where id = ${id}`;
+    return exerciseOut(row);
+  });
+});
+
+del("/exercise/:log_id", async ({ user, params, tz }) => {
+  const u = await user();
+  return reactToLog("exercise", u, tz, async () => {
+    const r = await sql()`delete from exercise_logs where id = ${oid(params.log_id, "log id")} and user_id = ${u.id}`;
+    if (!r.count) throw new HttpError(404, "Entry not found");
+    return { deleted: true };
+  });
+});
 
 // --- summaries ---------------------------------------------------------------
 get("/summary/today", async ({ user, tz }) => {
@@ -168,7 +342,14 @@ get("/progress", async ({ user, query, tz }) => {
   const avgProtein = n ? pyRound(sumOf(logged.map(d => d.protein_g)) / n) : 0;
   const watered = series.filter(d => d.water_ml > 0);
   const avgWater = pyRound(sumOf(watered.map(d => d.water_ml)) / Math.max(1, watered.length));
-  const inRange = logged.filter(d => Math.abs(d.calories - d.burned - t.calories) <= t.calories * 0.1).length;
+  // A day counts against the goal that applied on that day (target history), within ±300 kcal.
+  const goals = await targetHistory(u, tz);
+  const adds = exerciseAddsCalories(u);
+  const inRange = logged.filter(d => {
+    const snap = targetsForDay(goals, d.date);
+    return snap !== null && isConsistentDay(d.calories, d.burned, snap.targets.calories, snap.exercise_adds_calories ?? false);
+  }).length;
+  const knownDays = logged.filter(d => targetsForDay(goals, d.date) !== null).length;
   // Weight journey: starting weight (onboarding / first-ever log) -> latest log, plus the points inside the range.
   const prof: Row = u.profile || {};
   const [first] = await sql()<Row[]>`select weight_kg, logged_at from weight_logs where user_id = ${u.id} order by logged_at, id limit 1`;
@@ -183,65 +364,16 @@ get("/progress", async ({ user, query, tz }) => {
     weight_history: history,
     range_days: days, series, targets: t,
     avg_calories: avgCal, avg_protein_g: avgProtein, protein_pct: n ? pyRound((100 * avgProtein) / Math.max(t.protein_g, 1)) : 0,
-    avg_water_ml: avgWater, days_logged: n, days_in_range: inRange,
+    avg_water_ml: avgWater, days_logged: n, days_in_range: inRange, days_with_known_goal: knownDays,
+    consistency_tolerance_kcal: CONSISTENCY_TOLERANCE_KCAL, exercise_adds_calories: adds,
+    consistency_note: `Consistent days are days you finish within ${CONSISTENCY_TOLERANCE_KCAL} calories of your goal` + (adds ? " (goal includes that day's exercise calories)." : "."),
     weight_start_kg: startW ?? null, weight_end_kg: endW ?? null,
     streak_days: effectiveStreak(u, tz), longest_streak: pyInt(Number(u.longest_streak ?? 0)),
     goal_weight_kg: prof.goal_weight_kg ?? null,
   };
 });
 
-type WeekStats = { days_logged: number; avg_calories: number; avg_protein: number; in_range: number; water_goal_days: number; protein_goal_days: number };
-
-function reportHeadline(a: WeekStats): string {
-  if (a.days_logged === 0) return "A quiet week";
-  if (a.in_range >= 5 && a.protein_goal_days >= 4) return "A strong week";
-  if (a.days_logged >= 5) return "Consistent effort";
-  return "Building momentum";
-}
-
-get("/reports/weekly", async ({ user, query, tz }) => {
-  const u = await user();
-  const offset = qInt(query, "offset", 0, { min: 0, max: 12 });
-  const series = await dailySeries(u, 14 + offset * 7, tz);
-  const end = series.length - offset * 7;
-  const thisW = series.slice(end - 7, end);
-  const lastW = series.slice(end - 14, end - 7);
-  const t = userTargets(u);
-  const stats = (week: SeriesDay[]): WeekStats => {
-    const logged = week.filter(d => d.entries);
-    const n = logged.length;
-    return {
-      days_logged: n,
-      avg_calories: n ? pyRound(sumOf(logged.map(d => d.calories)) / n) : 0,
-      avg_protein: n ? pyRound(sumOf(logged.map(d => d.protein_g)) / n) : 0,
-      in_range: logged.filter(d => Math.abs(d.calories - d.burned - t.calories) <= t.calories * 0.1).length,
-      water_goal_days: week.filter(d => d.water_ml >= t.water_ml).length,
-      protein_goal_days: logged.filter(d => d.protein_g >= t.protein_g).length,
-    };
-  };
-  const a = stats(thisW);
-  const b = stats(lastW);
-  const insights: string[] = [];
-  if (a.days_logged === 0) insights.push("No meals logged this week yet. Log a few days and Buddy will start spotting trends.");
-  else {
-    insights.push(`You stayed close to your calorie goal on ${a.in_range} of ${a.days_logged} logged days.`);
-    if (b.days_logged) {
-      const diff = a.avg_protein - b.avg_protein;
-      if (Math.abs(diff) >= 5) insights.push(`You averaged ${Math.abs(diff)}g ${diff > 0 ? "more" : "less"} protein per day than last week.`);
-      const cdiff = a.avg_calories - b.avg_calories;
-      if (Math.abs(cdiff) >= 100) insights.push(`Average intake was ${Math.abs(cdiff)} kcal/day ${cdiff > 0 ? "higher" : "lower"} than the week before.`);
-    }
-    if (a.protein_goal_days >= 4) insights.push(`You hit your protein target ${a.protein_goal_days} times. That's consistency.`);
-    if (a.water_goal_days) insights.push(`Water goal reached on ${a.water_goal_days} day${a.water_goal_days !== 1 ? "s" : ""}.`);
-    else if (a.days_logged >= 3) insights.push("Hydration was the quiet spot this week. Small top-ups add up.");
-    if (a.days_logged >= 6) insights.push(`${a.days_logged} days logged this week.`);
-  }
-  const weekStart = thisW.length ? thisW[0].date : localToday(tz);
-  return {
-    week_start: weekStart, week_end: thisW.length ? thisW[thisW.length - 1].date : weekStart,
-    this_week: a, last_week: b, insights, headline: reportHeadline(a),
-  };
-});
+// GET /reports/weekly was removed with the weekly report (Oct backend); no app version calls it.
 
 // "What should I eat?" (POST /ai/feed-me) was removed from the app and the API.
 
@@ -325,15 +457,26 @@ post("/saved-meals/:id/log", async ({ user, params, body, tz }) => {
 }, 201);
 
 // --- Buddy cosmetics + achievements -----------------------------------------
-const EQUIP_CATEGORIES = ["skin", "hat", "glasses", "accessory", "outfit", "background", "shape", "shoes"] as const;
+const EQUIP_CATEGORIES = ["skin", "hat", "glasses", "accessory", "outfit", "background", "shape", "shoes", "effect"] as const;
 
-get("/buddy/cosmetics", async ({ user }) => {
+get("/buddy/cosmetics", async ({ user, tz }) => {
   const u = await user();
   const owned: string[] = u.unlocked_cosmetics || [];
+  // Achievement rewards carry their requirement and live progress (the same metrics the Achievements screen uses), so the
+  // catalog can show "In Tune · 23 / 30 daily check-ins" without a second source of truth.
+  const rewards = new Map(ACHIEVEMENTS.filter(a => a.reward).map(a => [a.reward!, a]));
+  let metrics: Awaited<ReturnType<typeof computeMetrics>> | null = null;
+  try { metrics = await computeMetrics(u, userTargets(u), tz); }
+  catch (e) { log.warn("cosmetics: achievement progress failed", e); } // progress is decorative; never block the catalog
+  const ach = (id: string) => {
+    const a = rewards.get(id);
+    if (!a) return null;
+    return { id: a.id, name: a.name, requirement: a.description, ...(metrics ? { progress: progressFor(a, metrics) } : {}) };
+  };
   const items = COSMETICS.filter(c => c.active)
     .sort((a, b) => (a.category < b.category ? -1 : a.category > b.category ? 1 : a.sort_order - b.sort_order))
-    .map(c => ({ ...c, available: cosmeticAvailable(c, u), owned: owned.includes(c.id) }));
-  return { items, equipped: equippedFor(u), categories: ["shape", "skin", "hat", "glasses", "accessory", "outfit", "shoes", "background"] };
+    .map(c => ({ ...c, available: cosmeticAvailable(c, u), owned: owned.includes(c.id), achievement: ach(c.id) }));
+  return { items, equipped: equippedFor(u), categories: ["shape", "skin", "hat", "glasses", "accessory", "outfit", "shoes", "background", "effect"] };
 });
 
 post("/buddy/equip", async ({ user, body }) => {
@@ -354,24 +497,40 @@ get("/achievements", async ({ user, tz }) => {
   const u = await user();
   await checkAchievements(u, tz);
   const fresh = await reloadUser(u.id);
+  const metrics = await computeMetrics(fresh, userTargets(fresh), tz);
   const have = new Map<string, unknown>((fresh.achievements || []).map((a: Row) => [a.id, a.unlocked_at]));
   const out = ACHIEVEMENTS.map(a => {
     const reward = a.reward ? COSMETIC_BY_ID[a.reward] : undefined;
     const at = have.get(a.id);
     return {
-      ...a, unlocked: have.has(a.id),
+      id: a.id, name: a.name, description: a.description, icon: a.icon, group: a.group, unlocked: have.has(a.id),
       unlocked_at: have.has(a.id) ? (at instanceof Date ? pyIso(at) : at) : null,
-      reward_name: reward ? reward.name : null,
+      reward_name: reward ? reward.name : null, progress: progressFor(a, metrics),
     };
   });
   return { achievements: out, unlocked_count: have.size, total: ACHIEVEMENTS.length };
 });
 
 // --- analytics (provider-agnostic sink) --------------------------------------
+/** Approximate length of Python's json.dumps (", "/": " separators, non-ASCII escaped). */
+function pyJsonLength(x: unknown): number {
+  let n = 0;
+  try {
+    const s = JSON.stringify(x, (_k, val) => (typeof val === "bigint" ? String(val) : val)) ?? "null";
+    for (const ch of s) n += ch === "," || ch === ":" ? 2 : ch.charCodeAt(0) > 127 ? 6 * (ch.length) : 1;
+  } catch { return Infinity; }
+  return n;
+}
+
 post("/analytics/events", async ({ user, body }) => {
   const u = await user();
   const events = v.list(await body(), "events", { max: 50 });
   if (events.some(e => !isObj(e))) invalid("events", "Input should be a valid dictionary");
+  for (const e of events as Row[]) {
+    const name = e.name;
+    if (typeof name !== "string" || Array.from(name).length < 1 || Array.from(name).length > 64) invalid("events", "Value error, event name must be 1-64 characters");
+    if (pyJsonLength(e) > 2048) invalid("events", "Value error, event payload too large");
+  }
   const now = nowUtc();
   const rows = (events as Row[]).filter(e => e.name).map(e => ({
     id: newId(now), user_id: u.id, name: String(e.name).slice(0, 60),
@@ -414,7 +573,8 @@ post("/dev/advance-day", async ({ user, tz }) => {
     for (const [table, field] of [["food_logs", "logged_at"], ["water_logs", "logged_at"], ["exercise_logs", "logged_at"], ["weight_logs", "logged_at"],
       ["ai_usage", "created_at"], ["social_posts", "created_at"], ["saved_meals", "created_at"]] as const)
       await tx`update ${tx(table)} set ${tx(field)} = ${tx(field)} - interval '1 day' where user_id = ${u.id}`;
-    await tx`update social_posts set dedupe_key = dedupe_key || ':shifted' where user_id = ${u.id}`;
+    // Unique per shift so repeated advances never collide on the dedupe_key unique index.
+    await tx`update social_posts set dedupe_key = dedupe_key || ${`:shifted-${nowUtc().getTime()}`} where user_id = ${u.id}`;
   });
   const back = (s: string | null | undefined) => (s ? addDays(s, -1) : s ?? null);
   const upd = { last_logged_day: back(u.last_logged_day), last_level_up_day: back(u.last_level_up_day), last_freeze_day: back(u.last_freeze_day) };

@@ -111,7 +111,7 @@ export default function Onboarding() {
       else router.replace("/(tabs)");
     } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
   }
-  const canNext = step === "goal" ? !!goal : step === "about" ? !!(parseInt(age) >= 13 && parseInt(age) <= 110 && sex) : step === "body" ? !!(parseFloat(weight) && (units === "metric" ? parseFloat(cm) : parseFloat(ft))) : true;
+  const canNext = step === "goal" ? !!goal : step === "about" ? !!(parseInt(age) >= 18 && parseInt(age) <= 110 && sex) : step === "body" ? !!(parseFloat(weight) && (units === "metric" ? parseFloat(cm) : parseFloat(ft))) : true;
 
   // --- cosmetic: Nom's mood + line per step, step transitions, reveal choreography -------------------------------
   const reduce = useReduceMotion();
@@ -166,7 +166,7 @@ export default function Onboarding() {
             <Text style={styles.h1}>A little about you</Text>
             <Text style={styles.leadLeft}>Used only to estimate your calorie needs.</Text>
             <Field label="Age" value={age} onChangeText={setAge} keyboardType="number-pad" placeholder="30" testID="onb-age" />
-            {parseInt(age) > 0 && parseInt(age) < 13 && <Text style={styles.optSub}>NomNom is for ages 13 and up.</Text>}
+            {parseInt(age) > 0 && parseInt(age) < 18 && <Text style={styles.optSub}>NomNom is for adults 18 and over.</Text>}
             <Text style={styles.label}>Sex</Text>
             <View style={styles.chips}>
               {(["female", "male", "unspecified"] as const).map(s => <Chip key={s} label={s === "unspecified" ? "Prefer not to say" : s[0].toUpperCase() + s.slice(1)} selected={sex === s} onPress={() => { haptic("select"); setSex(s); }} testID={`sex-${s}`} />)}

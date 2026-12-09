@@ -9,14 +9,48 @@ export type User = Record<string, any> & { id: string; email: string; auth_user_
 export const DEFAULT_TARGETS = { calories: 2000, protein_g: 150, carbs_g: 225, fat_g: 65, water_ml: 2500 };
 export const DEFAULT_NOTIFICATIONS: Record<string, boolean> = {
   breakfast: false, lunch: false, dinner: false, hydration: false,
-  streak: true, weekly_report: true, friend_activity: true, achievements: true,
+  streak: true, friend_activity: true, achievements: true,
 };
 export const DEFAULT_PRIVACY: Record<string, boolean> = {
   show_streak: true, show_achievements: true, show_cosmetics: true,
   show_hydration_achievements: false, show_nutrition_achievements: false,
 };
 
-type AuthUser = { id: string; email?: string | null; email_confirmed_at?: string | null; user_metadata?: Record<string, any> };
+type AuthUser = {
+  id: string; email?: string | null; email_confirmed_at?: string | null; user_metadata?: Record<string, any>;
+  app_metadata?: { provider?: string; providers?: string[] } & Record<string, any>;
+  identities?: { provider: string; id?: string; identity_data?: Record<string, any> }[] | null;
+};
+
+/** Login methods Supabase reports for this account ("email", "apple", "google", ...). */
+const providersOf = (au: AuthUser): string[] => {
+  const list = au.app_metadata?.providers ?? (au.app_metadata?.provider ? [au.app_metadata.provider] : []);
+  return [...new Set(list.filter((p): p is string => typeof p === "string"))];
+};
+const appleSubOf = (au: AuthUser): string | null => {
+  const i = (au.identities ?? []).find(x => x?.provider === "apple");
+  const sub = i?.identity_data?.sub ?? i?.identity_data?.provider_id ?? (i as any)?.provider_id ?? i?.id;
+  return typeof sub === "string" && sub ? sub : null;
+};
+
+/** Keeps profiles.auth_providers (and the Apple subject, used to revoke Sign in with Apple on deletion) in step with Supabase. */
+async function syncAuthMeta(row: User, au: AuthUser): Promise<User> {
+  const have: any[] = Array.isArray(row.auth_providers) ? row.auth_providers : [];
+  const names = new Set(have.map(p => (typeof p === "string" ? p : p?.provider)));
+  const missing = providersOf(au).filter(p => p !== "email" && !names.has(p));
+  const appleSub = appleSubOf(au);
+  const setSub = appleSub && !row.apple_sub;
+  if (row.apple_link_open) {
+    // The importer pre-linked this Apple account to a login by email; once any login uses it, it's settled.
+    await sql()`update profiles set apple_link_open = false where id = ${row.id}`;
+    row.apple_link_open = false;
+  }
+  if (!missing.length && !setSub) return row;
+  const next = [...have, ...missing.map(provider => ({ provider, linked_at: nowUtc().toISOString() }))];
+  const [u] = await sql()<User[]>`update profiles set auth_providers = ${json(next)}, apple_sub = coalesce(apple_sub, ${appleSub})
+    where id = ${row.id} returning *`;
+  return u ?? row;
+}
 /** Replaceable in tests. */
 export let verifyToken = async (token: string): Promise<AuthUser | null> => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
@@ -40,7 +74,10 @@ export async function currentUser(req: Request, url: URL): Promise<User> {
   if (!token) throw unauthorized();
   const authUser = await verifyToken(token).catch(e => { if (e instanceof HttpError) throw e; return null; });
   if (!authUser) throw unauthorized();
-  return ensureProfile(authUser);
+  const profile = await ensureProfile(authUser);
+  // Re-verify Premium with RevenueCat when the cached answer is old (no-op without REVENUECAT_SECRET_API_KEY).
+  const { refreshSubscription } = await import("./routes/billing");
+  return refreshSubscription(profile);
 }
 
 // Usernames and default names are public in friend search, so they never come from the email address.
@@ -52,7 +89,15 @@ export function usernameBase(_email: string) {
 export async function ensureProfile(au: AuthUser): Promise<User> {
   const db = sql();
   const [byAuth] = await db<User[]>`select * from profiles where auth_user_id = ${au.id}`;
-  if (byAuth) return byAuth;
+  if (byAuth) return syncAuthMeta(byAuth, au);
+  // A migrated Sign in with Apple account is claimed by its Apple subject id (Apple's identity token is proof enough),
+  // which also covers accounts whose email Emergent stored differently (e.g. a Hide My Email relay address).
+  const appleSub = appleSubOf(au);
+  if (appleSub) {
+    const [byApple] = await db<User[]>`update profiles set auth_user_id = ${au.id}, apple_link_open = false
+      where apple_sub = ${appleSub} and (auth_user_id is null or apple_link_open) returning *`;
+    if (byApple) return syncAuthMeta(byApple, au);
+  }
   const email = (au.email ?? "").toLowerCase();
   if (!email) throw unauthorized();
   // A profile migrated from the old backend (or created before linking) is claimed by the same email address, but only
@@ -63,7 +108,7 @@ export async function ensureProfile(au: AuthUser): Promise<User> {
   }
   const [byEmail] = await db<User[]>`update profiles set auth_user_id = ${au.id}
     where lower(email) = ${email} and auth_user_id is null returning *`;
-  if (byEmail) return byEmail;
+  if (byEmail) return syncAuthMeta(byEmail, au);
 
   const meta = au.user_metadata ?? {};
   const now = nowUtc();
@@ -79,6 +124,8 @@ export async function ensureProfile(au: AuthUser): Promise<User> {
       targets: json({ ...DEFAULT_TARGETS }), daily_calorie_goal: DEFAULT_TARGETS.calories, daily_water_goal_ml: DEFAULT_TARGETS.water_ml,
       notifications: json({ ...DEFAULT_NOTIFICATIONS }), privacy: json({ ...DEFAULT_PRIVACY }), nom_name: "Nom",
       legal_acceptance: legal ? json(legal) : null, legal_acceptance_history: json(legal ? [legal] : []), created_at: now,
+      auth_providers: json(providersOf(au).filter(p => p !== "email").map(provider => ({ provider, linked_at: now.toISOString() }))),
+      has_password: providersOf(au).length ? providersOf(au).includes("email") : true, apple_sub: appleSubOf(au),
     } as never)} returning *`;
     if (meta.invite_code) {
       const { redeemInvite } = await import("./social");

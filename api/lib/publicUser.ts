@@ -2,12 +2,25 @@
 import { localToday, pyIso, pyInt } from "./core";
 import { DEFAULT_NOTIFICATIONS, DEFAULT_PRIVACY, type User } from "./auth";
 import { acceptanceStatus } from "./legalDocs";
-import { effectiveStreak, equippedFor, freezeStatus, nomNameOf, userTargets } from "./nutrition";
+import { effectiveStreak, equippedFor, exerciseAddsCalories, freezeStatus, nomNameOf, userTargets } from "./nutrition";
+import { inPremiumGrace, isPremium } from "./aiUsage";
+
+/** Sign-in methods other than email + password ("apple", "google"), as the Oct backend reported them. */
+export function authProviders(doc: Record<string, any>): string[] {
+  const out: string[] = [];
+  for (const p of doc.auth_providers || []) {
+    const name = typeof p === "string" ? p : p?.provider;
+    if (typeof name === "string" && name !== "email" && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
 
 export function publicUser(doc: User, tz = 0) {
   return {
     id: doc.id, email: doc.email, name: doc.name ?? "",
-    username: doc.username ?? "", plan: doc.plan ?? "free", nom_name: nomNameOf(doc),
+    auth_providers: authProviders(doc), has_password: doc.has_password !== false,
+    username: doc.username ?? "", plan: isPremium(doc) ? "premium" : "free", nom_name: nomNameOf(doc),
+    premium_grace: inPremiumGrace(doc), exercise_adds_calories: exerciseAddsCalories(doc),
     legal: acceptanceStatus(doc),
     onboarding_complete: Boolean(doc.onboarding_complete ?? false),
     profile: doc.profile || {}, targets: userTargets(doc),

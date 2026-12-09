@@ -63,7 +63,7 @@ export default function Signup() {
           <Pressable testID="signup-agree" onPress={() => { haptic("select"); setAgree(a => !a); }} style={styles.checkboxTap} accessibilityRole="checkbox" accessibilityState={{ checked: agree }} accessibilityLabel="I agree to the Terms of Service and Privacy Policy">
             <View style={[styles.checkbox, agree && styles.checkboxOn]}>{agree && <Icon name="checkmark" size={16} color={colors.onBrandPrimary} />}</View>
           </Pressable>
-          <Text style={styles.agreeText}>I agree to the <Text style={styles.inlineLink} onPress={() => router.push("/legal?doc=terms" as any)} testID="signup-terms-link" accessibilityRole="link">Terms of Service</Text> and <Text style={styles.inlineLink} onPress={() => router.push("/legal?doc=privacy" as any)} testID="signup-privacy-link" accessibilityRole="link">Privacy Policy</Text>. NomNom gives nutrition estimates, not medical advice.</Text>
+          <Text style={styles.agreeText}>I agree to the <Text style={styles.inlineLink} onPress={() => router.push("/legal?doc=terms" as any)} testID="signup-terms-link" accessibilityRole="link">Terms of Service</Text> and <Text style={styles.inlineLink} onPress={() => router.push("/legal?doc=privacy" as any)} testID="signup-privacy-link" accessibilityRole="link">Privacy Policy</Text>. I am 18 or older. NomNom gives nutrition estimates, not medical advice.</Text>
         </View>
 
         {err && <Text style={styles.err} testID="signup-error" accessibilityRole="alert">{err}</Text>}

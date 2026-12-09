@@ -70,8 +70,8 @@ test("reminders: meal and streak windows, sent once per day", async () => {
   await reminderTick(lunch);
   let mine = sent.filter(m => m.to === "ExponentPushToken[rem]");
   assert.equal(mine.length, 1);
-  assert.equal(mine[0].title, "Nom says: time for lunch");
-  assert.equal(mine[0].body, "Log your lunch when you're ready.");
+  assert.equal(mine[0].title, "Nom says: time for lunch! 🥗");
+  assert.equal(mine[0].body, "Log your lunch when you're ready! 😋");
   await reminderTick(new Date("2026-12-08T12:40:00Z"));
   assert.equal(sent.filter(m => m.to === "ExponentPushToken[rem]").length, 1); // deduped
 
@@ -79,8 +79,8 @@ test("reminders: meal and streak windows, sent once per day", async () => {
   await reminderTick(new Date("2026-12-08T20:31:00Z"));
   mine = sent.filter(m => m.to === "ExponentPushToken[rem]");
   assert.equal(mine.length, 2);
-  assert.equal(mine[1].title, "Nom is waiting");
-  assert.equal(mine[1].body, "Log one thing today and start a streak.");
+  assert.equal(mine[1].title, "Nom is waiting! 🔥");
+  assert.equal(mine[1].body, "Log one thing today and start a streak! ✨");
   assert.deepEqual(mine[1].data, { action_url: "/(tabs)" });
 });
 

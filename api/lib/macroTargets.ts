@@ -21,19 +21,20 @@ export function recommendMacros(profile: Record<string, any>, calories: number) 
   if (!(weight > 0)) throw new MacroInputError("Add your current weight in Edit Goal before using automatic macros.");
   if (!(calories >= 1000 && calories <= 6000)) throw new MacroInputError("Enter a calorie goal between 1,000 and 6,000 kcal.");
   const goal = profile.goal || "maintain";
-  const useGoal = (goal === "lose" || goal === "gain") && Boolean(profile.goal_weight_kg);
+  // 0.85–1.0 g protein per POUND of desired body weight (goal weight when set, else current); 1.0 g/lb when active.
+  const useGoal = Boolean(profile.goal_weight_kg);
   const reference = useGoal ? Number(profile.goal_weight_kg) : weight;
   const active = ["moderate", "active", "very_active"].includes(profile.activity_level);
-  const factor = active ? (goal === "lose" ? 2.0 : goal === "gain" ? 1.8 : 1.6) : goal === "lose" || goal === "gain" ? 1.6 : 1.2;
+  const factor = (active ? 1.0 : 0.85) * 2.20462; // g per kg equivalent
   const baselineProtein = reference * factor;
   // A stable protein ENERGY SHARE from the profile-derived plan (not the last saved calorie target).
   const baselineCalories = computeTargets(profile).calories;
-  const proteinShare = Math.min(0.35, Math.max(0.1, (baselineProtein * 4) / baselineCalories));
+  const proteinShare = Math.min(0.4, Math.max(0.1, (baselineProtein * 4) / baselineCalories));
   const desiredProtein = (calories * proteinShare) / 4;
 
   const minFat = Math.ceil((calories * 0.2) / 9);
   const carbEnergy = Math.max(520, calories * 0.45);
-  const maxProtein = Math.floor(Math.min(400, (calories * 0.35) / 4, (calories - 9 * minFat - carbEnergy) / 4));
+  const maxProtein = Math.floor(Math.min(400, (calories * 0.4) / 4, (calories - 9 * minFat - carbEnergy) / 4));
   const minProtein = Math.ceil((calories * 0.1) / 4);
   const protein = Math.min(maxProtein, Math.max(minProtein, pyRound(desiredProtein)));
   const maxFat = Math.floor(Math.min((calories * 0.35) / 9, (calories - 4 * protein - carbEnergy) / 9));

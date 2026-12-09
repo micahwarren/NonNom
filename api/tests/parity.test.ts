@@ -32,7 +32,8 @@ test("rounding and number formatting match Python", () => {
   }
 });
 
-test("getNomState matches nom_state.get_nom_state", () => {
+test("getNomState matches nom_state.get_nom_state (time-aware pace included)", () => {
+  assert.ok(F.nom_state.every((c: any) => "pace" in c.out));
   for (const c of F.nom_state) same(getNomState(c.in), c.out, JSON.stringify(c.in));
 });
 
@@ -67,11 +68,11 @@ test("mood keyword interpretation and normalization", () => {
 test("nutrition score, day label and Buddy reactions", () => {
   for (const c of F.reactions) {
     for (const s of [c.before, c.after]) {
-      assert.equal(nutritionScore(s.calories_in, s.calories_burned, s.protein_g, s.water_ml, s.entries, s.targets), s.nutrition_score);
+      assert.equal(nutritionScore(s.calories_in, s.exercise_adjustment, s.protein_g, s.water_ml, s.entries, s.targets), s.nutrition_score);
       assert.equal(dayLabel(s, s.targets), s.day_label);
     }
-    assert.equal(progressValue(c.after), c.pv);
-    const r = reactionFor(c.before, c.after, c.kind);
+    assert.equal(progressValue(c.after, c.hour), c.pv);
+    const r = reactionFor(c.before, c.after, c.kind, c.hour);
     assert.equal(r.direction, c.direction);
     assert.equal(r.message, c.message);
     assert.equal(r.change, c.change);
@@ -103,4 +104,72 @@ test("cleanBrand drops Open Food Facts tags", async () => {
   assert.equal(cleanBrand("xx:Coles PERFORM, Coles"), "Coles PERFORM");
   assert.equal(cleanBrand("Kraft Heinz"), "Kraft Heinz");
   assert.equal(cleanBrand(""), null);
+});
+
+test("exercise MET estimates match exercise_met.py", async () => {
+  const em = await import("../lib/exerciseMet");
+  for (const c of F.exercise.resolve) {
+    const [a, w] = c.in;
+    const r = em.resolve(a, w);
+    assert.deepEqual(r, c.out, JSON.stringify(c.in));
+    assert.equal(em.displayName(r[0], r[1]), c.display, JSON.stringify(c.in));
+  }
+  same(em.catalog(), F.exercise.catalog);
+  for (const c of F.exercise.pace) assert.equal(em.intensityFromPace(c.in[0], c.in[1], c.in[2]), c.out, JSON.stringify(c.in));
+  for (const c of F.exercise.kcal) assert.equal(em.caloriesBurned(c.in[0], c.in[1], c.in[2]), c.out, JSON.stringify(c.in));
+});
+
+test("food database helpers match routes_food.py (barcodes, servings, portions)", async () => {
+  const fp = await import("../lib/foodProviders");
+  const { mealTitle, ingredientTotals } = await import("../lib/routes/food");
+  for (const c of F.food.variants) {
+    assert.deepEqual(fp.barcodeVariants(c.in), c.out, c.in);
+    assert.equal(fp.plausibleBarcode(c.in), c.plausible, c.in);
+  }
+  for (const c of F.food.usda_serving) assert.deepEqual(fp.usdaServing(c.in), c.out, JSON.stringify(c.in));
+  for (const c of F.food.off_serving) assert.deepEqual(fp.offServing(c.in[0], c.in[1]), c.out, JSON.stringify(c.in));
+  for (const c of F.food.portion_label) assert.equal(fp.portionLabel(c.in), c.out, JSON.stringify(c.in));
+  for (const c of F.food.usda_portions) same(fp.usdaPortions(c.in[0], c.in[1]), c.out);
+  same(F.food.default_portion, [fp.defaultPortion(fp.usdaPortions({ foodPortions: F.food.usda_portions[0].in[0].foodPortions })), fp.defaultPortion([])]);
+  for (const c of F.food.real_name) assert.equal(fp.realName(...c.in), c.out, JSON.stringify(c.in));
+  for (const c of F.food.meal_title) assert.equal(mealTitle(c.in[0], c.in[1].map((name: string) => ({ name }))), c.out);
+  for (const c of F.food.ingredient_totals) same(ingredientTotals(c.in), c.out);
+});
+
+test("RevenueCat entitlement parsing matches subscriptions.parse_entitlement", async () => {
+  const { parseEntitlement } = await import("../lib/routes/billing");
+  const now = new Date("2026-12-08T20:00:00Z");
+  const iso = (d: Date | null) => (d ? d.toISOString().replace(".000Z", "+00:00").replace("T", " ") : null);
+  for (const c of F.entitlements) {
+    const [payload, sandboxAllowed] = c.in;
+    if (c.error) { assert.throws(() => parseEntitlement(payload, now, sandboxAllowed), JSON.stringify(c.in)); continue; }
+    const r = parseEntitlement(payload, now, sandboxAllowed);
+    assert.deepEqual([r.premium, iso(r.expires_at), r.sandbox], c.out.raw, JSON.stringify(c.in));
+  }
+});
+
+test("isPremium: bounded grace, never past the store expiry, sandbox refused unless allowed", async () => {
+  const { isPremium, inPremiumGrace } = await import("../lib/aiUsage");
+  const now = new Date("2026-12-08T20:00:00Z");
+  const h = (n: number) => new Date(now.getTime() + n * 3_600_000);
+  const saved = { key: process.env.REVENUECAT_SECRET_API_KEY, sb: process.env.REVENUECAT_ALLOW_SANDBOX };
+  try {
+    delete process.env.REVENUECAT_SECRET_API_KEY;
+    assert.equal(isPremium({ plan: "premium" }, now), true); // webhook-only mode trusts the stored plan...
+    assert.equal(isPremium({ plan: "premium", entitlement_expires_at: h(-1) }, now), false); // ...until its known expiry
+    assert.equal(isPremium({ plan: "free" }, now), false);
+    process.env.REVENUECAT_SECRET_API_KEY = "sk_test";
+    const u = { plan: "premium", entitlement_verified_at: h(-71), entitlement_expires_at: h(24) };
+    assert.equal(isPremium(u, now), true);
+    assert.equal(isPremium({ ...u, entitlement_verified_at: h(-73) }, now), false); // 72 h grace without a successful check
+    assert.equal(isPremium({ ...u, entitlement_expires_at: h(-0.1) }, now), false);
+    assert.equal(inPremiumGrace({ ...u, entitlement_retry_after: h(0) }, now), true);
+    assert.equal(inPremiumGrace({ ...u, entitlement_verified_at: h(0) }, now), false);
+    assert.equal(isPremium({ ...u, entitlement_sandbox: true }, now), false);
+    process.env.REVENUECAT_ALLOW_SANDBOX = "true";
+    assert.equal(isPremium({ ...u, entitlement_sandbox: true }, now), true);
+  } finally {
+    if (saved.key === undefined) delete process.env.REVENUECAT_SECRET_API_KEY; else process.env.REVENUECAT_SECRET_API_KEY = saved.key;
+    if (saved.sb === undefined) delete process.env.REVENUECAT_ALLOW_SANDBOX; else process.env.REVENUECAT_ALLOW_SANDBOX = saved.sb;
+  }
 });

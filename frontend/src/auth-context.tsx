@@ -13,7 +13,7 @@ import { prefetchHomeSummary } from "./query-client";
 
 type PurchaseSnapshot = { userId: string; info: CustomerInfo };
 /** What the Apple sheet returned. `rawNonce` is the nonce whose SHA-256 was sent to Apple (Supabase checks the pair). */
-export type AppleCredential = { identityToken: string; rawNonce: string; fullName: string | null; acceptedTerms: boolean };
+export type AppleCredential = { identityToken: string; rawNonce: string; fullName: string | null; acceptedTerms: boolean; authorizationCode?: string | null };
 type AuthCtx = {
   user: PublicUser | null; loading: boolean; isPremium: boolean;
   /** Signed in, but the account couldn't be loaded (offline or the server is down). */
@@ -164,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try { setUser(await api.me()); }
     catch (e) { await clearAuthToken(); throw e; }
   }
-  async function signInWithApple({ identityToken, rawNonce, fullName, acceptedTerms }: AppleCredential) {
+  async function signInWithApple({ identityToken, rawNonce, fullName, acceptedTerms, authorizationCode }: AppleCredential) {
     const { data, error } = await supabase().auth.signInWithIdToken({ provider: "apple", token: identityToken, nonce: rawNonce });
     if (error || !data.session) throw new ApiError(error?.status ?? 400, authMessage(error, "Sign in with Apple failed. Please try again."));
     // Apple shares the name only on the very first authorization, and the ID token never carries it. The API creates the
@@ -181,6 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try { me = await api.me(); }
     catch (e) { await clearAuthToken(); throw e; }
     setUser(me);
+    // Lets the server revoke NomNom's Apple grant if the account is ever deleted (Apple requires it). Best effort.
+    if (authorizationCode) api.appleAuthorizationCode(authorizationCode).catch(() => {});
     if (!me.onboarding_complete) track("signup_completed", { method: "apple" });
   }
   async function signUp(email: string, password: string, name: string, inviteCode?: string) {

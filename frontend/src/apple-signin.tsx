@@ -78,7 +78,7 @@ export function AppleSignInBlock({ mode, onError, onBusy, disabled, requireAgree
       if (!cred.identityToken) throw new Error("Apple didn't return a sign-in token. Please try again.");
       // Apple sends the name ONLY on the very first authorization; forward it so the account gets a display name.
       const name = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(" ") || null;
-      await signInWithApple({ identityToken: cred.identityToken, rawNonce, fullName: name, acceptedTerms: mode === "signup" });
+      await signInWithApple({ identityToken: cred.identityToken, rawNonce, fullName: name, acceptedTerms: mode === "signup", authorizationCode: cred.authorizationCode });
     } catch (e: any) {
       if (e?.code === "ERR_REQUEST_CANCELED" || e?.code === "ERR_CANCELED") return; // user dismissed the sheet
       onError(e?.message ?? "Sign in with Apple failed. Please try again.");

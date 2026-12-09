@@ -1,7 +1,8 @@
 // Device registration + the reminder job (ported from push.py). pg_cron calls POST /api/cron/reminders every 5 minutes.
 import { timingSafeEqual } from "node:crypto";
 import { HttpError, dayBounds, env, localNow, localToday, log, newId, nowUtc, pyInt, sql } from "../core";
-import { post, v } from "../router";
+import { del, post, v } from "../router";
+import { retryPendingDeletions } from "../revenuecatErase";
 import type { User } from "../auth";
 import { nomNameOf, userTargets } from "../nutrition";
 import { isExpoToken, notify } from "../push";
@@ -44,6 +45,21 @@ post("/unregister-push", async ({ user, body }) => {
   return { status: "unregistered" };
 });
 
+// Sign-out (Oct app): stop server-side reminders for this account until it registers again. Permission and preferences
+// are untouched; the next sign-in calls POST /register-push and resumes. An optional expo_push_token also drops that device.
+del("/register-push", async ({ user, body }) => {
+  const u = await user();
+  let token: string | undefined;
+  try { const b = await body(); token = b && typeof b === "object" ? v.optStr(b, "expo_push_token") : undefined; }
+  catch { token = undefined; } // DELETE usually has no body
+  const db = sql();
+  if (token) await db`delete from push_tokens where user_id = ${u.id} and expo_token = ${token}`;
+  await db`update profiles set push_registered_at = null, push_platform = null where id = ${u.id}`;
+  return { status: "unregistered" };
+});
+
+const MEAL_EMOJI: Record<string, string> = { breakfast: "🌅", lunch: "🥗", dinner: "🍽️" };
+
 // --- scheduled reminders (meal / streak), local-time aware ------------------------------------
 const MEAL_WINDOWS: [string, number, number][] = [["breakfast", 8, 0], ["lunch", 12, 30], ["dinner", 18, 30]];
 const STREAK_WINDOW: [number, number] = [20, 30];
@@ -80,15 +96,15 @@ export async function reminderTick(at: Date = nowUtc()) {
         if (prefs[meal] && inWindow(h, m)) {
           const r = await remaining(user, tz);
           if (!r.meals.has(meal) && (await once(user, `meal_${meal}`, day))) {
-            const low = r.protein_left > 25 && r.entries ? ` You still have ${pyInt(r.protein_left)}g of protein to go.` : "";
-            if (await notify(user, meal, `${name} says: time for ${meal}`, `Log your ${meal} when you're ready.${low}`, "/(tabs)/log", `${user.id}:${meal}:${day}`)) sent++;
+            const low = r.protein_left > 25 && r.entries ? ` You still have ${pyInt(r.protein_left)}g of protein to go!` : "";
+            if (await notify(user, meal, `${name} says: time for ${meal}! ${MEAL_EMOJI[meal] ?? "🍽️"}`, `Log your ${meal} when you're ready!${low} 😋`, "/(tabs)/log", `${user.id}:${meal}:${day}`)) sent++;
           }
         }
       }
       if ((prefs.streak ?? true) && inWindow(...STREAK_WINDOW) && user.last_logged_day !== day && (await once(user, "streak", day))) {
         const streak = pyInt(Number(user.streak_days || 0));
-        const body = streak ? `Log one thing to keep your ${streak}-day streak alive.` : "Log one thing today and start a streak.";
-        if (await notify(user, "streak", `${name} is waiting`, body, "/(tabs)", `${user.id}:streak:${day}`)) sent++;
+        const body = streak ? `Log one thing to keep your ${streak}-day streak alive! 💪` : "Log one thing today and start a streak! ✨";
+        if (await notify(user, "streak", `${name} is waiting! 🔥`, body, "/(tabs)", `${user.id}:streak:${day}`)) sent++;
       }
     } catch (e) {
       log.warn(`reminder for ${user.id} failed`, e);
@@ -107,5 +123,10 @@ post("/cron/reminders", async ({ req }) => {
   if (!secret) throw new HttpError(503, "Cron not configured");
   const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!given || !sameSecret(given, secret)) throw new HttpError(401, "Unauthorized");
-  return { ok: true, ...(await reminderTick()) };
+  const result = await reminderTick();
+  // Account deletions whose RevenueCat erasure failed are retried here with backoff.
+  let deletionRetries: unknown = null;
+  try { deletionRetries = await retryPendingDeletions(); }
+  catch (e) { log.warn("deletion retry sweep failed", e); }
+  return { ok: true, ...result, deletion_retries: deletionRetries };
 });

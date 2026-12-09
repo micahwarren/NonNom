@@ -19,7 +19,19 @@ export let removeObjects = async (paths: string[]): Promise<void> => {
     if (error) throw new Error(`storage remove failed: ${error.message}`);
   }
 };
-export function setStorageForTests(s: { putObject?: typeof putObject; getObject?: typeof getObject; removeObjects?: typeof removeObjects }) {
+/** Every object path under a folder prefix ("nomnom/uploads/<id>/"). */
+export let listObjects = async (prefix: string): Promise<string[]> => {
+  const folder = prefix.replace(/\/+$/, "");
+  const out: string[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await supabaseAdmin().storage.from(bucket()).list(folder, { limit: 1000, offset });
+    if (error) throw new Error(`storage list failed: ${error.message}`);
+    for (const o of data ?? []) if (o.id) out.push(`${folder}/${o.name}`); // folders have no id
+    if (!data || data.length < 1000) return out;
+  }
+};
+export function setStorageForTests(s: { putObject?: typeof putObject; getObject?: typeof getObject; removeObjects?: typeof removeObjects; listObjects?: typeof listObjects }) {
+  if (s.listObjects) listObjects = s.listObjects;
   if (s.putObject) putObject = s.putObject;
   if (s.getObject) getObject = s.getObject;
   if (s.removeObjects) removeObjects = s.removeObjects;

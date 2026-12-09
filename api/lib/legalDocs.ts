@@ -1,16 +1,18 @@
 // Terms of Service and Privacy Policy, generated mechanically from backend/legal_docs.py (json.dumps) so the text is identical.
 // Bump TERMS_VERSION / PRIVACY_VERSION whenever the copy changes; users are asked to accept again.
+// 2026-12-09: Emergent's October legal updates (Nom Apps LLC details, strict 18+, Wisconsin law, Sign in with Apple, RevenueCat
+// email/device data, fuller deletion text), adapted to the Supabase/Vercel/Gemini/Expo stack.
 import { pyIso } from "./core";
 
-export const TERMS_VERSION = "2026-12-08";
-export const PRIVACY_VERSION = "2026-12-08";
-export const PLACEHOLDERS: string[] = ["[COMPANY ADDRESS]", "[CONTACT EMAIL]", "[PRIVACY CONTACT EMAIL]", "[GOVERNING LAW JURISDICTION]", "[MINIMUM AGE]"];
+export const TERMS_VERSION = "2026-12-09";
+export const PRIVACY_VERSION = "2026-12-09";
+export const PLACEHOLDERS: string[] = [];
 
 export const TERMS: Record<string, any> = {
   "title": "Terms of Service",
-  "version": "2026-12-08",
-  "effective": "December 8, 2026",
-  "intro": "These Terms of Service (\"Terms\") govern your use of the NomNom mobile application and related services (the \"Service\") provided by Nom Apps LLC (\"we\", \"us\"). Please read them carefully. Bracketed text marks business details still to be supplied by the app owner.",
+  "version": "2026-12-09",
+  "effective": "December 9, 2026",
+  "intro": "These Terms of Service (\"Terms\") govern your use of the NomNom mobile application and related services (the \"Service\") provided by Nom Apps LLC (\"we\", \"us\"). Please read them carefully.",
   "sections": [
     {
       "h": "1. Acceptance of these Terms",
@@ -22,14 +24,13 @@ export const TERMS: Record<string, any> = {
     {
       "h": "2. Eligibility and age",
       "p": [
-        "You must be at least [MINIMUM AGE — recommended 16, or 13 with parental consent; 18 in regions that restrict weight-related apps for minors] and legally able to enter into a contract to use the Service. NomNom tracks calories, body weight and related wellness information and is not designed for children.",
-        "If you are under the age of majority where you live, you may only use the Service with the consent and supervision of a parent or guardian who agrees to these Terms on your behalf."
+        "You must be at least 18 years old and legally able to enter into a contract to use the Service. NomNom tracks calories, body weight and related wellness information and is not designed for children. If you are under 18, do not create an account or use the Service."
       ]
     },
     {
       "h": "3. Your account",
       "p": [
-        "You need an account (email address and password) to use NomNom. You are responsible for keeping your password confidential and for all activity under your account. Tell us at [CONTACT EMAIL] immediately if you believe your account has been compromised.",
+        "You need an account (an email address and password, or Sign in with Apple) to use NomNom. You are responsible for keeping your password confidential and for all activity under your account. Tell us at support@nomappsllc.com immediately if you believe your account has been compromised.",
         "You may set a display name, a public username and a custom name for your Nom character. Usernames may be seen by other users through the friends features; do not use names that impersonate others or are offensive."
       ]
     },
@@ -44,7 +45,7 @@ export const TERMS: Record<string, any> = {
       "h": "5. Not medical advice",
       "p": [
         "NomNom provides general nutrition and wellness information for educational and informational purposes only. Nothing in the Service is medical, dietetic, psychological or other professional advice, diagnosis or treatment, and no doctor–patient or similar relationship is created.",
-        "Calorie, macronutrient, hydration and target values are estimates produced from published population formulas (for example Mifflin-St Jeor) and food databases. They may be wrong for you. Always consult a qualified healthcare professional before changing your diet or exercise, especially if you are pregnant, breastfeeding, under 18, have a history of disordered eating, or have any medical condition.",
+        "Calorie, macronutrient, hydration and target values are estimates produced from published population formulas (for example Mifflin-St Jeor) and food databases. They may be wrong for you. Always consult a qualified healthcare professional before changing your diet or exercise, especially if you are pregnant, breastfeeding, have a history of disordered eating, or have any medical condition.",
         "Daily feeling check-ins (for example \"tired\" or \"sick\") only change how Nom looks and what encouragement you see. NomNom never diagnoses conditions, and you should seek medical care for any health concern. If you are struggling with food or body image, please contact a healthcare provider or a local support line."
       ]
     },
@@ -104,7 +105,7 @@ export const TERMS: Record<string, any> = {
       "h": "14. Acceptable use",
       "p": [
         "You agree not to: use the Service for anything unlawful; harass, bully or shame other users (including comments about their body or eating); upload sexual, violent, hateful or otherwise objectionable content; impersonate anyone; attempt to access other users' data; reverse engineer, scrape, overload or interfere with the Service; use automated tools to create accounts or send requests; circumvent free-tier limits or subscription checks; or use the Service to promote disordered eating.",
-        "Friends features let you send requests, react to posts (\"high five\") and block users. Block anyone who makes you uncomfortable and report abuse to [CONTACT EMAIL]."
+        "Friends features let you send requests, react to posts (\"high five\") and block users. Block anyone who makes you uncomfortable and report abuse to support@nomappsllc.com."
       ]
     },
     {
@@ -140,7 +141,7 @@ export const TERMS: Record<string, any> = {
     {
       "h": "20. Governing law and disputes",
       "p": [
-        "These Terms are governed by the laws of [GOVERNING LAW JURISDICTION], without regard to conflict-of-law rules, and disputes will be brought in the courts of [GOVERNING LAW JURISDICTION], unless mandatory consumer-protection law where you live provides otherwise. [If arbitration or a class-action waiver is intended, it must be drafted by counsel and inserted here.]"
+        "These Terms are governed by the laws of the State of Wisconsin, United States, without regard to conflict-of-law rules, and disputes will be brought in the courts of the State of Wisconsin, United States, unless mandatory consumer-protection law where you live provides otherwise."
       ]
     },
     {
@@ -152,7 +153,7 @@ export const TERMS: Record<string, any> = {
     {
       "h": "22. Contact",
       "p": [
-        "Nom Apps LLC, [COMPANY ADDRESS]. Questions about these Terms: [CONTACT EMAIL]."
+        "Nom Apps LLC, a Wisconsin limited liability company, 222 West Mission Rd, Green Bay, Wisconsin 54301, United States. Questions about these Terms: support@nomappsllc.com."
       ]
     }
   ]
@@ -160,9 +161,9 @@ export const TERMS: Record<string, any> = {
 
 export const PRIVACY: Record<string, any> = {
   "title": "Privacy Policy",
-  "version": "2026-12-08",
-  "effective": "December 8, 2026",
-  "intro": "This Privacy Policy explains what NomNom, operated by Nom Apps LLC, actually collects, why, where it goes and the choices you have. It was written from an audit of the app's implementation. Bracketed text marks business details still to be supplied by the app owner.",
+  "version": "2026-12-09",
+  "effective": "December 9, 2026",
+  "intro": "This Privacy Policy explains what NomNom, operated by Nom Apps LLC, collects, why, where it goes and the choices you have. It was written from an audit of the app's implementation.",
   "sections": [
     {
       "h": "1. Information you give us",
@@ -175,6 +176,13 @@ export const PRIVACY: Record<string, any> = {
         "Nom customization: the shape, color, outfit and accessories you equip; achievements and levels.",
         "Social: friend requests, friendships, blocks, reactions, invite codes and the automatic achievement posts shared with friends according to your privacy toggles. Your weight, calorie totals, food entries, photos and feeling check-ins are never shared with friends.",
         "Support messages you send to us."
+      ]
+    },
+    {
+      "h": "1a. Third-party sign-in (Sign in with Apple)",
+      "p": [
+        "You may create or access your account with Sign in with Apple instead of a password. When you do, Apple sends NomNom a signed identity token containing a unique, app-specific Apple user identifier, the email address you chose to share (your real address or, if you select Hide My Email, an Apple private-relay address that forwards to you), and whether Apple has verified that email. On the very first authorization only, your device also passes the name you chose to share.",
+        "Our sign-in provider (Supabase) verifies the token. We store the Apple user identifier (to recognize you next time), the shared email address as your account email, and the shared name as your display name. If the Apple-verified email matches an existing NomNom account, Apple sign-in is linked to that account rather than creating a second one, so your history, Premium entitlement and Nom are preserved. We do not receive or store your Apple ID password, payment details, contacts or any other Apple account data. To meet Apple's requirements, we also store an Apple-issued refresh token that is used for exactly one purpose: revoking NomNom's access to your Apple ID when you delete your account. The identity token itself is verified and then discarded. Accounts created with Apple have no password; you can still delete the account, export your data and manage all settings in the same way as a password account."
       ]
     },
     {
@@ -196,7 +204,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "4. How we use information",
       "p": [
-        "To run the Service: authenticate you, calculate targets, show your logs, charts, streaks, Nom reactions, widgets and weekly reports.",
+        "To run the Service: authenticate you, calculate targets, show your logs, charts, streaks and Nom reactions.",
         "To provide AI features you request: identify foods in a photo, parse typed meals, estimate foods you search for, and map a free-text feeling note to standard states when keyword matching fails.",
         "To operate subscriptions: confirm your Premium entitlement and unlock premium features.",
         "To send notifications you opted into: meal, water and streak reminders (scheduled on your device) and push notifications about friend activity and achievements (sent through our push provider).",
@@ -211,7 +219,7 @@ export const PRIVACY: Record<string, any> = {
         "Vercel — runs the NomNom server that the app talks to.",
         "Google (Gemini API) — receives meal photos, typed meal descriptions, food search text and free-text feeling notes only when you use those features. We do not send your name, email or identifiers. We use Google's paid API service, under which Google does not use this content to train its models; provider terms govern retention.",
         "USDA FoodData Central and Open Food Facts — receive only the search text or barcode you look up, not your identity.",
-        "RevenueCat, Apple App Store and Google Play — process subscription purchases. RevenueCat receives an anonymous app user ID equal to your NomNom account ID and purchase receipts; Apple/Google hold your payment details, which we never see.",
+        "RevenueCat, Apple App Store and Google Play — process subscription purchases. RevenueCat receives an app user ID equal to your NomNom account ID, the email address on your account (so our support team can look up your subscription), purchase receipts, and standard SDK device data (a device identifier where your platform permits it, OS, app version and locale); Apple/Google hold your payment details, which we never see.",
         "Expo push service, Apple Push Notification service and Firebase Cloud Messaging — receive your device token and the notification text in order to deliver notifications you enabled.",
         "Other users — only your username, display name, Nom appearance and, subject to your privacy toggles, streak, achievements and goal-completion posts.",
         "Authorities or others when required by law, to protect rights and safety, or as part of a merger or acquisition (you would be notified)."
@@ -232,16 +240,16 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "8. Security",
       "p": [
-        "All traffic uses HTTPS. Passwords are stored only as salted one-way hashes. API access requires a signed session token and every request is scoped to your own account. Meal photos are private and served only with your session. Widgets receive only your Nom name, current Nom appearance, and today's calorie and protein numbers — never your password, session token or history. No system is perfectly secure; contact [PRIVACY CONTACT EMAIL] if you suspect a problem."
+        "All traffic uses HTTPS. Passwords are stored only as salted one-way hashes. API access requires a signed session token and every request is scoped to your own account. Meal photos are private and served only with your session. Widgets receive only your Nom name, current Nom appearance, and today's calorie and protein numbers — never your password, session token or history. No system is perfectly secure; contact support@nomappsllc.com if you suspect a problem."
       ]
     },
     {
       "h": "9. Your choices and rights",
       "p": [
-        "Access and correct: everything you entered can be viewed and edited in the app (You → Personal information, My Goal, Daily Targets; Log; Progress). Request a machine-readable export at [PRIVACY CONTACT EMAIL].",
-        "Delete: You → Account → Delete account permanently deletes your account, profile, food/water/exercise/weight logs, meal photos, feeling check-ins, saved meals, AI usage records, analytics events, friendships, posts, reactions and invite records. Referral records that link a friend to your invite are anonymized. Active store subscriptions must be cancelled in the App Store or Google Play separately.",
+        "Access and correct: everything you entered can be viewed and edited in the app (You → Personal information, My Goal, Daily Targets; Log; Progress). Request a machine-readable export at support@nomappsllc.com.",
+        "Delete: You → Account → Delete account permanently deletes your account (including accounts created with Sign in with Apple — we also revoke NomNom's Apple sign-in grant and delete the matching subscription customer record at RevenueCat), profile, goal history, food/water/exercise/weight logs, meal photos (the stored image content is erased immediately), feeling check-ins, saved meals, AI usage records, analytics events, reminder records, friendships, blocks, posts, reactions and invite records. Referral records that link a friend to your invite are anonymized. Your account ID (and, for RevenueCat, your email address) may persist in RevenueCat's own records until it expires under RevenueCat's retention policy, and previously sent emails remain in our email provider's delivery logs. Active store subscriptions must be cancelled in the App Store or Google Play separately.",
         "Notifications: manage toggles in You → Notifications and in your device settings. Camera/photos: manage in device settings. Feeling check-ins and free text are optional and can be cleared for the day.",
-        "Depending on where you live you may also have rights to object, restrict processing, port your data, or complain to a supervisory authority. Contact [PRIVACY CONTACT EMAIL]; we respond within 30 days. We do not discriminate against you for exercising your rights."
+        "Depending on where you live you may also have rights to object, restrict processing, port your data, or complain to a supervisory authority. Contact support@nomappsllc.com; we respond within 30 days. We do not discriminate against you for exercising your rights."
       ]
     },
     {
@@ -253,7 +261,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "11. Children",
       "p": [
-        "NomNom is not directed to children under [MINIMUM AGE — recommended 16, or 13 with parental consent; 18 in regions that restrict weight-related apps for minors]. We do not knowingly collect personal information from children below that age; if you believe a child has provided data, contact [PRIVACY CONTACT EMAIL] and we will delete it."
+        "NomNom is not directed to children under 18. We do not knowingly collect personal information from children below that age; if you believe a child has provided data, contact support@nomappsllc.com and we will delete it."
       ]
     },
     {
@@ -265,7 +273,7 @@ export const PRIVACY: Record<string, any> = {
     {
       "h": "13. Contact",
       "p": [
-        "Nom Apps LLC, [COMPANY ADDRESS]. Privacy questions and requests: [PRIVACY CONTACT EMAIL]."
+        "Nom Apps LLC, a Wisconsin limited liability company, 222 West Mission Rd, Green Bay, Wisconsin 54301, United States. Privacy questions and requests: support@nomappsllc.com."
       ]
     }
   ]

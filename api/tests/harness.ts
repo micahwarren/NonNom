@@ -7,6 +7,7 @@ import { setSqlForTests } from "../lib/core";
 import { setVerifyTokenForTests } from "../lib/auth";
 import { setAiTextForTests } from "../lib/ai";
 import { setStorageForTests } from "../lib/storage";
+import { PRIVACY_VERSION, TERMS_VERSION } from "../lib/legalDocs";
 import { dispatch } from "../lib/router";
 import "../lib/routes";
 
@@ -44,11 +45,12 @@ export async function freshDb(): Promise<TestDb> {
 }
 
 // Fake Supabase accounts: token "token:<email>" → auth user with a stable uuid per email.
-const accounts = new Map<string, { id: string; email: string; email_confirmed_at: string | null; user_metadata: Record<string, unknown> }>();
-export function account(email: string, meta: Record<string, unknown> = {}, { confirmed = true } = {}) {
+const accounts = new Map<string, { id: string; email: string; email_confirmed_at: string | null; user_metadata: Record<string, unknown>; [k: string]: unknown }>();
+/** `auth` adds Supabase user fields (app_metadata, identities) for provider tests. */
+export function account(email: string, meta: Record<string, unknown> = {}, { confirmed = true, auth = {} as Record<string, unknown> } = {}) {
   let a = accounts.get(email);
   if (!a) {
-    a = { id: randomUUID(), email, email_confirmed_at: confirmed ? new Date().toISOString() : null, user_metadata: { name: email.split("@")[0], terms_version: "2026-12-08", privacy_version: "2026-12-08", ...meta } };
+    a = { id: randomUUID(), email, email_confirmed_at: confirmed ? new Date().toISOString() : null, user_metadata: { name: email.split("@")[0], terms_version: TERMS_VERSION, privacy_version: PRIVACY_VERSION, ...meta }, ...auth };
     accounts.set(email, a);
   }
   return `token:${email}`;
@@ -71,6 +73,7 @@ setStorageForTests({
     return o;
   },
   removeObjects: async ps => ps.forEach(p => objects.delete(p)),
+  listObjects: async prefix => [...objects.keys()].filter(k => k.startsWith(prefix)),
 });
 
 export async function call(method: string, path: string, opts: { token?: string; body?: unknown; tz?: number } = {}) {

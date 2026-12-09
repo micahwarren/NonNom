@@ -12,6 +12,10 @@ import { aiGate, aiRecord, aiUsageToday } from "../lib/aiUsage";
 import { claimPhotoScan, completeScanClaim, discardPhotoScan } from "../lib/scanCredits";
 import { reactToLog } from "../lib/buddyReactions";
 import { publicUser } from "../lib/publicUser";
+import { ACHIEVEMENT_BY_ID } from "../lib/achievements";
+/** Key order matters to clients that diff JSON; compare it as well as values. */
+const keysOf = (o: unknown): unknown => (Array.isArray(o) ? o.map(keysOf) : o && typeof o === "object" ? Object.entries(o).map(([k, v]) => [k, keysOf(v)]) : o);
+const same = (actual: unknown, expected: unknown) => assert.deepStrictEqual(keysOf(actual), keysOf(expected));
 
 const BASE = process.env.TEST_DATABASE_URL || "postgresql://postgres@127.0.0.1:54329";
 const NAME = "t_" + randomUUID().replace(/-/g, "").slice(0, 12);
@@ -60,8 +64,11 @@ test("buildDaySummary: Python key order, float sums, local-day bounds, moods, ho
   await sql`insert into exercise_logs (id, user_id, activity, duration_min, calories_burned, logged_at) values (${newId()}, ${u.id}, 'run', 30, 250, ${NOW})`;
   await sql`insert into mood_checkins (id, user_id, date, states) values (${newId()}, ${u.id}, '2026-12-08', ${sql.json(["sore"])})`;
   const s = await buildDaySummary(u, "2026-12-08", TZ, NOW);
-  assert.deepEqual(Object.keys(s), ["date", "calories_in", "calories_burned", "protein_g", "carbs_g", "fat_g", "water_ml", "entries",
-    "meals_logged", "targets", "nutrition_score", "day_label", "moods", "buddy", "nom"]);
+  assert.deepEqual(Object.keys(s), ["date", "calories_in", "calories_burned", "exercise_adds_calories", "exercise_adjustment",
+    "base_calorie_goal", "adjusted_calorie_goal", "calories_remaining", "exercise_sessions", "protein_g", "carbs_g", "fat_g", "water_ml",
+    "entries", "meals_logged", "targets", "nutrition_score", "day_label", "moods", "buddy", "nom"]);
+  // Exercise is shown but doesn't raise the goal unless the person turned that on.
+  assert.deepEqual([s.exercise_adds_calories, s.exercise_adjustment, s.exercise_sessions, s.adjusted_calorie_goal], [false, 0, 1, s.base_calorie_goal]);
   assert.equal(s.calories_in, 0.3); // round(0.1 + 0.2, 3)
   assert.equal(s.protein_g, 0.3);
   assert.equal(s.entries, 2);
@@ -124,18 +131,24 @@ test("checkAchievements: unlocks, rewards cosmetics, posts, notifies, never twic
   const u = await makeUser({ streak_days: 7, unlocked_cosmetics: sql.json(["acc_headband"]) });
   await food(u, NOW, { calories: 2000, protein_g: 160, meal: "breakfast" });
   const got = await checkAchievements(u, TZ, NOW);
-  assert.deepEqual(got.map(a => a.id), ["first_meal", "protein_pro", "streak_3", "streak_7"]);
-  assert.equal(got[0].unlocked_at, "2026-12-08T20:00:00+00:00");
-  assert.deepEqual(Object.keys(got[3]), ["id", "name", "description", "icon", "reward", "unlocked_at"]);
+  // Catalog order (as in achievements.py), whole catalog entry + reward_name + unlocked_at.
+  const ids = got.map(a => a.id);
+  assert.deepEqual(ids.slice(0, 2), ["streak_3", "streak_7"]);
+  assert.ok(ids.includes("first_meal") && ids.includes("protein_pro"));
+  const s7 = got.find(a => a.id === "streak_7")!;
+  assert.equal(s7.unlocked_at, "2026-12-08T20:00:00+00:00");
+  assert.deepEqual(Object.keys(s7), ["id", "name", "description", "icon", "group", "metric", "threshold", "reward", "reward_name", "unlocked_at"]);
   const r = await reloadUser(u.id);
-  assert.deepEqual(r.achievements.map((a: any) => a.id), ["first_meal", "protein_pro", "streak_3", "streak_7"]);
+  assert.deepEqual(r.achievements.map((a: any) => a.id), ids);
   assert.deepEqual(r.unlocked_cosmetics, ["acc_headband"]); // reward already owned: not duplicated
-  assert.equal(sent.length, 4);
-  assert.equal(sent[0], `achievements|First Meal — Logged your first meal|/achievements|${u.id}:ach:first_meal`);
+  assert.equal(sent.length, ids.length);
+  assert.ok(sent.includes(`achievements|First Meal — Logged your first meal! 🎉|/achievements|${u.id}:ach:first_meal`), sent.join("\n"));
   const kinds = (await sql`select kind from social_posts where user_id = ${u.id} order by id`).map(p => p.kind);
-  assert.deepEqual(kinds, ["daily_goal", "protein_goal", "streak", "achievement", "achievement", "achievement", "achievement", "cosmetic"]);
+  assert.deepEqual(kinds, ["daily_goal", "protein_goal", "streak", ...ids.flatMap(i => ["achievement", ...(ACHIEVEMENT_BY_ID[i].reward ? ["cosmetic"] : [])])]);
+  const cosmeticPost = (await sql`select text from social_posts where user_id = ${u.id} and kind = 'cosmetic'`)[0];
+  assert.match(cosmeticPost.text, /for Nom$/);
   assert.deepEqual(await checkAchievements(r, TZ, NOW), []);
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, ids.length);
   setAchievementNotifier(async () => false);
 });
 
@@ -148,9 +161,18 @@ test("aiGate / aiRecord / aiUsageToday: free daily limit by local day, premium b
     e.status === 402 && e.detail === "You've used your 2 free meal recommendations for today. Premium removes daily usage limits.");
   await aiGate(u, "meal_photo_scan", TZ, NOW);
   await aiGate({ ...u, plan: "premium" }, "meal_recommendation", TZ, NOW);
-  assert.deepEqual(await aiUsageToday(u, TZ, NOW), {
-    meal_photo_scan: { used: 0, limit: 3 }, natural_language_parse: { used: 0, limit: 3 }, meal_recommendation: { used: 2, limit: 2 },
+  same(await aiUsageToday(u, TZ, NOW), {
+    ai_log: { used: 0, limit: 3 }, meal_recommendation: { used: 2, limit: 2 }, exercise_parse: { used: 0, limit: 3 },
+    meal_photo_scan: { used: 0, limit: 3 }, natural_language_parse: { used: 0, limit: 3 },
   });
+  // Photo scans and typed meals share one "ai_log" pool; pooled types report the pool's numbers.
+  await aiRecord(u, "meal_photo_scan", "ok", null, NOW);
+  await aiRecord(u, "natural_language_parse", "ok", null, NOW);
+  const pooled = await aiUsageToday(u, TZ, NOW);
+  assert.deepEqual([pooled.ai_log, pooled.meal_photo_scan, pooled.natural_language_parse], [{ used: 2, limit: 3 }, { used: 2, limit: 3 }, { used: 2, limit: 3 }]);
+  await aiRecord(u, "meal_photo_scan", "ok", null, NOW);
+  await assert.rejects(aiGate(u, "natural_language_parse", TZ, NOW), (e: HttpError) => e.status === 402 &&
+    e.detail === "Nom used today's 3 free AI logs. Search and barcode logging are always free — or go Premium for more AI logging.");
   assert.equal((await aiUsageToday({ ...u, plan: "premium" }, TZ, NOW)).meal_recommendation.limit, null);
 });
 
@@ -197,7 +219,8 @@ test("publicUser: same keys and order as routes_auth.public_user", async () => {
   const u = await makeUser({ plan: "free", buddy: sql.json({ equipped: { hat: "hat_crown", skin: "skin_peach" } }),
     achievements: sql.json([{ id: "first_meal", unlocked_at: "2026-12-01T10:00:00+00:00" }]), notifications: sql.json({ breakfast: true }) });
   const p = publicUser(u, 0);
-  assert.deepEqual(Object.keys(p), ["id", "email", "name", "username", "plan", "nom_name", "legal", "onboarding_complete", "profile", "targets",
+  assert.deepEqual(Object.keys(p), ["id", "email", "name", "auth_providers", "has_password", "username", "plan", "nom_name", "premium_grace",
+    "exercise_adds_calories", "legal", "onboarding_complete", "profile", "targets",
     "streak_days", "longest_streak", "buddy", "unlocked_cosmetics", "achievements", "notifications", "privacy", "targets_rationale", "macro_mode",
     "streak_freeze", "level", "leveled_today", "created_at"]);
   assert.equal(p.buddy.equipped.hat, "hat_none"); // premium item falls back for a free user
@@ -205,6 +228,9 @@ test("publicUser: same keys and order as routes_auth.public_user", async () => {
   assert.equal(p.notifications.breakfast, true);
   assert.equal(p.notifications.streak, true);
   assert.equal(p.macro_mode, "auto");
+  assert.deepEqual([p.auth_providers, p.has_password, p.premium_grace, p.exercise_adds_calories], [[], true, false, false]);
+  const apple = publicUser({ ...u, auth_providers: [{ provider: "apple", subject: "001.abc" }, { provider: "email" }], has_password: false }, 0);
+  assert.deepEqual([apple.auth_providers, apple.has_password], [["apple"], false]);
   assert.equal(p.legal.update_required, true);
   assert.match(p.created_at!, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?\+00:00$/);
 });

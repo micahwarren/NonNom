@@ -1,14 +1,16 @@
 // Account + profile routes (ported from routes_auth.py). Sign up / log in / passwords are Supabase Auth now,
 // so /auth/signup and /auth/login are gone; everything else keeps the same paths, inputs and responses.
-import { HttpError, json, newId, nowUtc, pyRound, sql, supabaseAdmin, log } from "../core";
+import { APP_NAME, HttpError, env, json, newId, nowUtc, pyRound, sql, supabaseAdmin, log } from "../core";
 import { del, get, invalid, patch, post, v } from "../router";
 import { DEFAULT_NOTIFICATIONS, DEFAULT_PRIVACY, reloadUser, type User } from "../auth";
 import { publicUser } from "../publicUser";
 import { aiUsageToday } from "../aiUsage";
-import { computeTargets, userTargets } from "../nutrition";
+import { computeTargets, exerciseAddsCalories, recordTargetHistory, userTargets } from "../nutrition";
 import { MacroInputError, recommendMacros } from "../macroTargets";
-import { removeObjects } from "../storage";
-import { premiumFromRevenueCat } from "./billing";
+import { listObjects, removeObjects } from "../storage";
+import { entitlementFromRevenueCat, saveEntitlement } from "./billing";
+import { exchangeCodeForRefreshToken, revokeRefreshToken } from "../apple";
+import { eraseRevenueCatCustomer } from "../revenuecatErase";
 
 type Body = Record<string, unknown>;
 const GOALS = ["lose", "maintain", "gain", "improve"] as const;
@@ -21,7 +23,7 @@ function parseProfile(b: Body): Record<string, any> {
   const out: Record<string, any> = {};
   const set = (k: string, val: unknown) => { if (k in b) out[k] = val ?? null; };
   set("goal", v.optOneOf(b, "goal", GOALS));
-  set("age", v.optNum(b, "age", { int: true, min: 13, max: 110 }));
+  set("age", v.optNum(b, "age", { int: true, min: 18, max: 110 })); // Terms §2: the service is 18+
   set("height_cm", v.optNum(b, "height_cm", { min: 100, max: 250 }));
   set("weight_kg", v.optNum(b, "weight_kg", { min: 30, max: 350 }));
   set("goal_weight_kg", v.optNum(b, "goal_weight_kg", { min: 30, max: 350 }));
@@ -69,12 +71,14 @@ patch("/me", async ({ user, body, tz }) => {
   const profileIn = v.obj(b, "profile");
   const targetsIn = v.obj(b, "targets");
   const autoMacros = v.optBool(b, "auto_macros");
+  const addsIn = v.optBool(b, "exercise_adds_calories");
   const profileReq = profileIn ? withoutNulls(parseProfile(profileIn)) : null;
   const targetsReq = targetsIn ? parseTargets(targetsIn) : null;
 
   const updates: Record<string, any> = {};
   let weightLog: Record<string, any> | null = null;
   if (name) updates.name = name.trim();
+  if (addsIn !== undefined && addsIn !== exerciseAddsCalories(u)) updates.exercise_adds_calories = addsIn;
   if (nomName !== undefined) {
     const nn = nomName.replace(/\s+/g, " ").trim();
     if (!/^[A-Za-z0-9 .'\-]{1,20}$/.test(nn)) throw new HttpError(400, "Nom's name can use letters, numbers, spaces, apostrophes and hyphens (up to 20 characters)");
@@ -119,6 +123,9 @@ patch("/me", async ({ user, body, tz }) => {
   if (Object.keys(updates).length) {
     if (weightLog) await sql()`insert into weight_logs ${sql()(weightLog as never)}`;
     await save(u, updates);
+    // Remember which goal applied from today on, so past days are judged against the goal they actually had.
+    if ("targets" in updates || "exercise_adds_calories" in updates)
+      await recordTargetHistory(u, tz, updates.targets ?? userTargets(u), updates.exercise_adds_calories ?? exerciseAddsCalories(u));
   }
   return publicUser(await reloadUser(u.id), tz);
 });
@@ -140,6 +147,7 @@ post("/me/onboarding", async ({ user, body, tz }) => {
   };
   if (name) updates.name = name.trim().slice(0, 60);
   await save(u, updates);
+  await recordTargetHistory(u, tz, Object.fromEntries(["calories", "protein_g", "carbs_g", "fat_g", "water_ml"].map(k => [k, t[k]])));
   if (prof.weight_kg) await sql()`insert into weight_logs (id, user_id, weight_kg, logged_at, source)
     values (${newId()}, ${u.id}, ${Number(prof.weight_kg)}, ${nowUtc()}, 'onboarding')`;
   return publicUser(await reloadUser(u.id), tz);
@@ -175,25 +183,41 @@ patch("/me/privacy", async ({ user, body }) => {
   return prefs;
 });
 
-// The app reports what the RevenueCat SDK sees. The app can't be trusted to grant Premium (anyone could send
-// premium: true), so the server asks RevenueCat itself. Without REVENUECAT_SECRET_API_KEY it can't ask, and Premium is
-// then granted only by the RevenueCat webhook, a few seconds after the purchase.
+// The app asks the server to re-check Premium (after a purchase or restore). The app can't be trusted to grant Premium
+// (anyone could send premium: true), so the server asks RevenueCat itself. With REVENUECAT_SECRET_API_KEY set, a failed
+// lookup is a 503 (the app retries); without it, Premium is granted only by the RevenueCat webhook, a few seconds after
+// the purchase. Old clients may still send premium/source: a reported downgrade is still taken, a reported upgrade never.
 post("/me/entitlement", async ({ user, body, tz }) => {
   const u = await user();
   const b = await body();
-  if (b.premium === undefined || b.premium === null) invalid("premium", "Field required");
-  const premium = v.bool(b, "premium");
-  v.str(b, "source", { default: "revenuecat" });
-  const live = await premiumFromRevenueCat(u.id);
-  // No live answer: a downgrade is still taken, except over Premium the webhook granted (the webhook ends it).
-  const target = live ?? (premium || u.entitlement_source === "revenuecat_webhook" ? null : false);
-  const plan = target === null ? null : target ? "premium" : "free";
-  if (plan && u.plan !== plan) await save(u, { plan, entitlement_source: live === null ? "app" : "revenuecat_api", entitlement_synced_at: nowUtc() });
+  v.optBool(b, "force");
+  const reported = v.optBool(b, "premium");
+  v.optStr(b, "source");
+  const startedAt = nowUtc();
+  const live = await entitlementFromRevenueCat(u.id);
+  if (live) await saveEntitlement(u.id, live, "revenuecat_api", startedAt);
+  else if (env("REVENUECAT_SECRET_API_KEY")) {
+    await sql()`update profiles set entitlement_retry_after = ${new Date(startedAt.getTime() + 60_000)} where id = ${u.id}`;
+    throw new HttpError(503, "Couldn't verify your subscription. Please try again shortly.");
+  } else if (reported === false && u.plan === "premium" && u.entitlement_source !== "revenuecat_webhook")
+    await save(u, { plan: "free", entitlement_source: "app", entitlement_synced_at: nowUtc() });
   return publicUser(await reloadUser(u.id), tz);
 });
 
+// Sign in with Apple happens in Supabase Auth, which doesn't keep Apple's refresh token. The app sends the one-time
+// authorization code from the Apple sheet here so the server can revoke NomNom's Apple grant when the account is deleted.
+post("/me/apple/authorization-code", async ({ user, body }) => {
+  const u = await user();
+  const code = v.str(await body(), "authorization_code", { min: 10, max: 2000 });
+  const token = await exchangeCodeForRefreshToken(code);
+  if (token) await sql()`update profiles set apple_refresh_token = ${token} where id = ${u.id}`;
+  return { stored: Boolean(token) };
+});
+
 // Permanent deletion: all of the user's data, their meal photos and their login. Referral rows are anonymized (they
-// belong to the inviter's reward history). Store subscription records live with Apple/Google/RevenueCat.
+// belong to the inviter's reward history). Then, best-effort and never blocking: Sign in with Apple is revoked and the
+// RevenueCat customer (App User ID == profile id) is erased (queued for retry if RevenueCat is down). Apple/Google
+// purchase records stay with the stores.
 del("/me", async ({ user }) => {
   const u = await user();
   const db = sql();
@@ -207,14 +231,25 @@ del("/me", async ({ user }) => {
       where reactions @> ${json([{ user_id: u.id }])}`;
     await tx`delete from referrals where invitee_id = ${u.id}`;
     await tx`update referrals set referrer_id = null, anonymized = true where referrer_id = ${u.id}`;
-    await tx`delete from profiles where id = ${u.id}`; // logs, check-ins, posts, push tokens etc. cascade
+    await tx`delete from profiles where id = ${u.id}`; // logs, check-ins, posts, goal history, push tokens etc. cascade
   });
-  const own = new RegExp(`^[a-z0-9_-]+/uploads/${u.id}/`);
-  const paths = photos.map(r => r.p).filter(p => p && own.test(p) && !p.includes(".."));
-  if (paths.length) await removeObjects(paths).catch(e => log.warn("photo cleanup failed", e));
+  // Meal photos: the paths the database knows plus everything in the user's upload folder (scans discarded before logging).
+  const prefix = `${APP_NAME()}/uploads/${u.id}/`;
+  const own = new RegExp(`^[a-z0-9_-]+/uploads/${u.id}/[^/]+$`);
+  const paths = new Set(photos.map(r => r.p).filter(p => p && own.test(p) && !p.includes("..")));
+  try { for (const p of await listObjects(prefix)) if (own.test(p) && !p.includes("..")) paths.add(p); }
+  catch (e) { log.warn("photo listing failed during account deletion", (e as Error)?.name); }
+  let photosErased = 0;
+  if (paths.size) {
+    try { await removeObjects([...paths]); photosErased = paths.size; }
+    catch (e) { log.warn("photo cleanup failed", e); }
+  }
+  const appleToken = u.apple_refresh_token ?? u.extra?.apple_refresh_token;
+  if (appleToken) await revokeRefreshToken(String(appleToken)).catch(() => false);
   if (u.auth_user_id) {
     const { error } = await supabaseAdmin().auth.admin.deleteUser(u.auth_user_id);
     if (error) log.warn("auth user delete failed", error.message);
   }
-  return { deleted: true };
+  const revenuecat = await eraseRevenueCatCustomer(u.id).catch(e => { log.warn("revenuecat erase failed", e); return "pending" as const; });
+  return { deleted: true, photos_erased: photosErased, revenuecat };
 });

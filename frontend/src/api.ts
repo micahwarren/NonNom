@@ -151,6 +151,8 @@ async function request<T = any>(path: string, init: RequestInit = {}): Promise<T
 const json = (body: unknown) => JSON.stringify(body);
 
 export const api = {
+  appleAuthorizationCode: (authorization_code: string) =>
+    request<{ stored: boolean }>("/me/apple/authorization-code", { method: "POST", body: JSON.stringify({ authorization_code }) }),
   legalVersions: () => request<{ terms_version: string; privacy_version: string }>("/legal/versions"),
   me: () => request<PublicUser>("/auth/me"),
   usage: () => request<Record<string, { used: number; limit: number | null }>>("/me/usage"),

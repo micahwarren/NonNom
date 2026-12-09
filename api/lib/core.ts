@@ -22,13 +22,23 @@ export const USDA_API_KEY = () => env("USDA_API_KEY") || "DEMO_KEY"; // DEMO_KEY
 export const MEALS = ["breakfast", "lunch", "dinner", "snacks"] as const;
 export type Meal = (typeof MEALS)[number];
 
-const DEFAULT_LIMITS: Record<string, number> = { meal_photo_scan: 3, natural_language_parse: 3, meal_recommendation: 2 };
+// Photo scan + Describe Meal draw from ONE shared daily pool ("AI logs"); legacy per-type keys in an override still map here.
+export const AI_POOLS: Record<string, string> = { meal_photo_scan: "ai_log", natural_language_parse: "ai_log" };
+const DEFAULT_LIMITS: Record<string, number> = { ai_log: 3, meal_recommendation: 2, exercise_parse: 3 };
+/** Free-tier daily limits per pool. Override with FREE_AI_LIMITS='{"ai_log":3,...}'. */
 export function freeAiLimits(): Record<string, number> {
   try {
-    return { ...DEFAULT_LIMITS, ...JSON.parse(env("FREE_AI_LIMITS") || "{}") };
+    const override = JSON.parse(env("FREE_AI_LIMITS") || "{}");
+    return { ...DEFAULT_LIMITS, ...Object.fromEntries(Object.entries(override).map(([k, n]) => [AI_POOLS[k] ?? k, n as number])) };
   } catch {
     return DEFAULT_LIMITS;
   }
+}
+/** The pool a usage type counts against, and every usage type that shares it. */
+export function poolTypes(usageType: string): [string, string[]] {
+  const pool = AI_POOLS[usageType] ?? usageType;
+  const types = Object.entries(AI_POOLS).filter(([, p]) => p === pool).map(([t]) => t);
+  return [pool, types.length ? types : [usageType]];
 }
 
 // --- database --------------------------------------------------------------------
@@ -119,7 +129,7 @@ export const localToday = (tz: number, at: Date = nowUtc()) => isoDay(localNow(t
 export const addDays = (day: string, n: number) => isoDay(new Date(Date.parse(day + "T00:00:00Z") + n * DAY));
 export function parseDay(s: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s + "T00:00:00Z")) || isoDay(new Date(s + "T00:00:00Z")) !== s)
-    throw new HttpError(400, "Invalid date");
+    throw new HttpError(400, "Invalid date; use YYYY-MM-DD");
   return s;
 }
 /** UTC instants [start, end) of a local day. */

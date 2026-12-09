@@ -1,6 +1,6 @@
 // Centralized Nom State Engine, ported from backend/nom_state.py. Every place Nom appears derives its look from getNomState.
 // Layers in priority order: health_state → body_state → hydration/macro → general. Data tables generated from the Python source.
-import { pyInt } from "./core";
+import { pyInt, pyRound } from "./core";
 
 type MoodRule = { expression: string; accessories: string[]; animation: string; severity: number; layer: string; body?: string };
 export const MOOD_RULES: Record<string, MoodRule> = {
@@ -80,21 +80,49 @@ export type NomStateInput = {
 export type NomState = {
   facialExpression: string; bodyState: string; accessories: string[]; animation: string; headline: string | null;
   message: string | null; priority: string; widgetState: string; moods: string[]; legacyState: string; voiceLines: string[];
+  pace: { calories: PaceOut; protein: PaceOut; water: PaceOut; lateDay: boolean };
 };
+type PaceOut = { status: string; expected: number };
 
 const addUnique = (acc: string[], items: string[]) => {
   for (const a of items) if (!acc.includes(a)) acc.push(a);
 };
 
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** How much of a daily target is reasonable to have completed by this hour (an eating/hydration window, not midnight-to-midnight). */
+export function expectedDayFraction(hour: number, startHour = 7.0, endHour = 21.0, floor = 0.08): number {
+  const midpoint = hour + 0.5;
+  if (midpoint <= startHour) return floor;
+  if (midpoint >= endHour) return 1.0;
+  return clamp((midpoint - startHour) / Math.max(endHour - startHour, 1.0), floor, 1.0);
+}
+
+type Pace = { fraction: number; expected: number; delta: number; tolerance: number; status: "behind" | "ahead" | "on_track" };
+function pace(consumed: number, goal: number, hour: number, startHour: number, endHour: number, floor: number, goalTol: number, expectedTol: number): Pace {
+  const fraction = expectedDayFraction(hour, startHour, endHour, floor);
+  const expected = Math.max(0.0, goal * fraction);
+  const tolerance = Math.max(goal * goalTol, expected * expectedTol);
+  const delta = consumed - expected;
+  const status = delta < -tolerance ? "behind" : delta > tolerance ? "ahead" : "on_track";
+  return { fraction, expected, delta, tolerance, status };
+}
+
 export function getNomState(i: NomStateInput): NomState {
   const nomName = i.nom_name ?? "Nom";
   const caloriesBurned = i.calories_burned ?? 0;
-  const nutritionScore = i.nutrition_score ?? 0;
   const moods = i.moods.filter(m => m in MOOD_RULES);
-  const intakeOver = i.calories_consumed - i.calorie_goal;
+  const netCalories = Math.max(0.0, i.calories_consumed - caloriesBurned);
+  const intakeOver = netCalories - i.calorie_goal;
   const calLeft = i.calorie_goal - i.calories_consumed + caloriesBurned;
   const proteinLeft = i.protein_goal - i.protein_consumed;
-  const waterPct = i.water_consumed / Math.max(i.water_goal, 1);
+
+  const caloriePace = pace(netCalories, i.calorie_goal, i.hour, 7, 21, 0.08, 0.06, 0.28);
+  const proteinPace = pace(i.protein_consumed, i.protein_goal, i.hour, 7, 21, 0.06, 0.10, 0.30);
+  const waterPace = pace(i.water_consumed, i.water_goal, i.hour, 6, 22, 0.08, 0.12, 0.35);
+  const mildOver = Math.max(100.0, i.calorie_goal * 0.05);
+  const sleepyOver = Math.max(225.0, i.calorie_goal * 0.12);
+  const lateDay = i.hour >= 20;
 
   let expression: string | null = null;
   let animation = "idle";
@@ -116,15 +144,23 @@ export function getNomState(i: NomStateInput): NomState {
     headline = HEALTH_HEADLINES[top.id];
   }
 
-  // 2. body layer
+  // 2. body layer. Small overages are tolerated; only a clearly larger overage becomes sleepy/full.
   const bodyMoods = active.filter(r => r.layer === "body_state");
-  if (i.entries > 0 && intakeOver >= 100) {
+  if (i.entries > 0 && intakeOver >= sleepyOver) {
     body = "full";
     if (!accessories.includes("zzz")) accessories.push("zzz");
     if (expression === null) {
       expression = "stuffed"; animation = "slow_idle"; priority = "body_state";
       headline = "Feeling full and sleepy...";
-      message = `Your food log is ${pyInt(intakeOver)} kcal above today's intake target. ${nomName} is taking a rest. This is a reaction to your log, not a change in your body or weight.`;
+      message = `Your log is about ${pyRound(intakeOver)} kcal above today's target. ${nomName} is taking a rest. ` +
+        "This is only a reaction to today's log, not a judgment or a change in your body or weight.";
+    }
+  } else if (i.entries > 0 && intakeOver >= mildOver) {
+    body = "full";
+    if (expression === null) {
+      expression = "neutral"; animation = "slow_idle"; priority = "body_state";
+      headline = "A little full...";
+      message = `You're about ${pyRound(intakeOver)} kcal above today's target. That's a small part of one day, so no need to overcorrect.`;
     }
   } else if (bodyMoods.length) {
     const top = bodyMoods[0];
@@ -135,35 +171,41 @@ export function getNomState(i: NomStateInput): NomState {
       headline = BODY_HEADLINES[top.id];
       message = MOOD_MESSAGES[top.id];
     }
-  } else if (i.entries > 0 && i.hour >= 18 && i.calories_consumed < i.calorie_goal * 0.4) {
-    body = "slim";
-    if (expression === null) {
+  } else if (i.entries > 0 && i.hour >= 14 && caloriePace.status === "behind") {
+    // Don't make breakfast look like a bad day. Hunger only starts to matter once enough of the day has passed.
+    if (lateDay || netCalories < i.calorie_goal * 0.55) body = "slim";
+    if (expression === null && (i.hour >= 18 || caloriePace.delta < -i.calorie_goal * 0.18)) {
       expression = "hungry"; priority = "body_state";
-      accessories.push("food_cue");
-      headline = "Running a bit light...";
-      message = `You've eaten well under your target so far. A real meal would do ${nomName} good.`;
+      if (!accessories.includes("food_cue")) accessories.push("food_cue");
+      const expected = pyRound(caloriePace.expected);
+      headline = "A little behind pace...";
+      message = `Around this time, roughly ${expected} kcal would put you near your usual daily pace. ` +
+        `You're at ${pyRound(netCalories)}, and there's still time for a meal or snack.`;
     }
   }
 
-  // 3. hydration / macro layer
-  if (i.entries > 0 && waterPct < 0.4 && i.hour >= 14) {
-    accessories.push("water_drop");
+  // 3. hydration / protein use time-of-day pace rather than full-day completion.
+  if ((i.entries > 0 || i.water_consumed > 0) && i.hour >= 12 && waterPace.status === "behind") {
+    if (!accessories.includes("water_drop")) accessories.push("water_drop");
     if (expression === null) {
       expression = "thirsty"; priority = "hydration_state";
+      const expected = pyRound(waterPace.expected);
       headline = "Time for water!";
-      message = `You're at ${pyInt(waterPct * 100)}% of your water goal. A glass now would help.`;
+      message = `You're at ${pyInt(i.water_consumed)} mL. Around ${expected} mL would keep you near pace right now, so a cup of water would help.`;
     }
   }
-  if (i.entries > 0 && proteinLeft > 40 && i.hour >= 15) {
-    accessories.push("protein");
+  if (i.entries > 0 && i.hour >= 13 && proteinPace.status === "behind") {
+    if (!accessories.includes("protein")) accessories.push("protein");
     if (expression === null) {
       expression = "neutral"; priority = "macro_state";
+      const expected = pyRound(proteinPace.expected);
       headline = "A little low on protein...";
-      message = `You still need ${pyInt(proteinLeft)}g of protein. A high-protein snack would fit well.`;
+      message = `You're at ${pyRound(i.protein_consumed)}g. Around ${expected}g would keep you near pace at this point, ` +
+        "and there's still time to catch up with your next meal or snack.";
     }
   }
 
-  // 4. general layer
+  // 4. general layer. During the day, judge pace; near the end of the day, judge the completed day.
   const positive = active.filter(r => r.layer === "general");
   if (expression === null) {
     if (i.entries === 0) {
@@ -176,25 +218,49 @@ export function getNomState(i: NomStateInput): NomState {
         expression = "neutral"; headline = "Ready when you are...";
         message = `Log your first meal and ${nomName} will start tracking your day.`;
       }
-    } else if (Math.abs(calLeft) <= i.calorie_goal * 0.1 && proteinLeft <= 0) {
-      expression = "joyful"; animation = "celebrate"; headline = "Nailed it!";
-      message = "You hit your calorie range and your protein target. Great day.";
-      accessories.push("sparkles");
-    } else if (nutritionScore >= 80) {
-      expression = "joyful"; animation = "bounce"; headline = "Doing great!";
-    } else if (nutritionScore >= 60) {
-      expression = "happy"; animation = "bounce"; headline = "Solid day so far!";
-    } else if (nutritionScore >= 40) {
-      expression = "neutral"; headline = "Almost there...";
-    } else {
-      expression = "tired"; headline = "Let's finish strong!";
+    } else if (lateDay) {
+      const withinCalRange = Math.abs(calLeft) <= i.calorie_goal * 0.10;
+      const proteinClose = i.protein_consumed >= i.protein_goal * 0.90;
+      const waterClose = i.water_consumed >= i.water_goal * 0.85;
+      if (withinCalRange && proteinClose && waterClose) {
+        expression = "joyful"; animation = "celebrate"; headline = "Day complete!";
+        message = "You finished the day in a solid range for calories, protein, and water. Nice consistency.";
+        accessories.push("sparkles");
+      } else if (withinCalRange && proteinClose) {
+        expression = "happy"; animation = "bounce"; headline = "Solid finish!"; message = leftSentence(calLeft, proteinLeft);
+      } else if (caloriePace.status === "behind") {
+        expression = "neutral"; headline = "Still room to refuel...";
+        message = `You have about ${Math.max(0, pyRound(calLeft))} kcal left today. If you're hungry, a balanced meal or snack can help close the gap.`;
+      } else {
+        expression = "neutral"; headline = "Day logged..."; message = leftSentence(calLeft, proteinLeft);
+      }
+    } else if (caloriePace.status === "ahead") {
+      expression = "neutral"; headline = "Plenty fueled for now...";
+      message = "You're ahead of your usual calorie pace for this time of day, but still within today's overall target. " +
+        "You don't need to rush toward the full-day goal.";
+    } else if (caloriePace.status === "on_track") {
+      const proteinOk = proteinPace.status !== "behind" || i.hour < 13;
+      const waterOk = waterPace.status !== "behind" || i.hour < 12;
+      if (proteinOk && waterOk) {
+        expression = "happy"; animation = "bounce"; headline = "Right on pace!";
+        message = "Your calories, protein, and hydration are in a reasonable range for this point in the day.";
+      } else {
+        expression = "neutral"; headline = "On track so far...";
+        message = "Your calorie pace looks good. Keep building the rest of the day one meal and drink at a time.";
+      }
+    } else { // behind, but not enough to trigger hunger above
+      expression = i.hour < 15 ? "neutral" : "tired";
+      animation = i.hour < 15 ? "idle" : "slow_idle";
+      headline = i.hour < 13 ? "Good start!" : "A little behind pace...";
+      message = "You don't need to have the whole day's calories eaten yet. " +
+        "Keep logging normally and your target pace will adjust as the day goes on.";
     }
     if (positive.length && ["neutral", "tired", "happy"].includes(expression)) {
       const top = positive[0];
-      expression = top.expression; animation = top.animation;
+      // Positive self-reported mood can brighten Nom without hiding health/body warnings.
+      if (priority === "general") { expression = top.expression; animation = top.animation; }
       addUnique(accessories, top.accessories);
     }
-    message = message || leftSentence(calLeft, proteinLeft);
   } else if (positive.length) {
     for (const r of positive) addUnique(accessories, r.accessories);
   }
@@ -203,16 +269,26 @@ export function getNomState(i: NomStateInput): NomState {
   let lines: string[] = [];
   for (const r of active) lines = lines.concat(VOICE_LINES[r.id] ?? []);
   if (!lines.length) lines = VOICE_LINES[expression]?.length ? VOICE_LINES[expression] : VOICE_LINES.neutral;
+  let legacyState = LEGACY_STATE[expression] ?? "neutral";
+  if (priority === "hydration_state") legacyState = "needs_hydration";
+  else if (priority === "macro_state") legacyState = "needs_protein";
+  else if (expression === "hungry" && accessories.includes("protein")) legacyState = "needs_protein"; // behind on calories and protein
   return {
     facialExpression: expression, bodyState: body, accessories, animation, headline, message, priority, widgetState, moods,
-    legacyState: LEGACY_STATE[expression] ?? "neutral", voiceLines: [...lines],
+    legacyState, voiceLines: [...lines],
+    pace: {
+      calories: { status: caloriePace.status, expected: pyRound(caloriePace.expected) },
+      protein: { status: proteinPace.status, expected: pyRound(proteinPace.expected) },
+      water: { status: waterPace.status, expected: pyRound(waterPace.expected) },
+      lateDay,
+    },
   };
 }
 
 export function leftSentence(calLeftIn: number, proteinLeft: number): string {
-  const calLeft = pyInt(calLeftIn);
-  const p = pyInt(proteinLeft);
-  if (calLeft < 0) return `You're ${Math.abs(calLeft)} kcal over your target today. Tomorrow is a fresh start.`;
+  const calLeft = pyRound(calLeftIn);
+  const p = pyRound(proteinLeft);
+  if (calLeft < 0) return `You're ${Math.abs(calLeft)} kcal over your target today. One day doesn't define your progress.`;
   if (p <= 0) return `You've hit your protein goal and have ${calLeft} calories left.`;
-  return `You have ${calLeft} calories left and still need ${p}g of protein.`;
+  return `You have ${calLeft} calories left and still need about ${p}g of protein.`;
 }
