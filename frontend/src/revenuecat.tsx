@@ -1,35 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect } from "react";
-import { Platform } from "react-native";
-import Purchases, { LOG_LEVEL } from "react-native-purchases";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import Purchases from "react-native-purchases";
 import type { CustomerInfo, PurchasesPackage } from "react-native-purchases";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { bindRevenueCatIdentity, isAnonymous, rcEnabled, rcSimulated, REVENUECAT_ENTITLEMENT_IDENTIFIER } from "./revenuecat-identity";
 
-const REVENUECAT_TEST_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_TEST_API_KEY;
-const REVENUECAT_IOS_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY;
-const REVENUECAT_ANDROID_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY;
-
-export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "pro"; // from setup: entitlement_lookup_key ("pro" == NomNom Premium)
-export const rcEnabled = Platform.OS !== "web" || __DEV__; // web preview uses the Test Store
-export const rcSimulated = Platform.OS === "web" || __DEV__; // Test Store — label purchases as simulated
-
-function getRevenueCatApiKey() {
-  if (!REVENUECAT_TEST_API_KEY || !REVENUECAT_IOS_API_KEY || !REVENUECAT_ANDROID_API_KEY) {
-    throw new Error("RevenueCat public API keys not found — run the Setup section first");
-  }
-  if (Platform.OS === "web" || __DEV__) return REVENUECAT_TEST_API_KEY;
-  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
-  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
-  return REVENUECAT_TEST_API_KEY;
-}
-
-export function initializeRevenueCat() {
-  if (!rcEnabled) return;
-  Purchases.setLogLevel(__DEV__ ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN);
-  Purchases.configure({ apiKey: getRevenueCatApiKey() });
-}
+export { rcEnabled, rcSimulated, REVENUECAT_ENTITLEMENT_IDENTIFIER };
 
 function useSubscriptionContext() {
   const queryClient = useQueryClient();
+  // Account id the SDK is currently bound to (null until the first authenticated bind, and after sign-out).
+  const [boundId, setBoundId] = useState<string | null>(null);
   const updateIdentity = useCallback(async (id: string, info: CustomerInfo) => {
     await Promise.all([
       queryClient.cancelQueries({ queryKey: ["revenuecat", "customer-info"] }),
@@ -37,64 +17,85 @@ function useSubscriptionContext() {
     ]);
     queryClient.setQueryData(["revenuecat", "customer-info"], info);
     queryClient.setQueryData(["revenuecat", "app-user-id"], id);
+    setBoundId(id);
   }, [queryClient]);
+
+  /** Configure-with-id or logIn(id) as needed, then publish the identity to the cache. */
+  const bind = useCallback((appUserId: string, email: string | null | undefined, fresh?: CustomerInfo) => bindRevenueCatIdentity(appUserId, email, fresh), []);
+
+  /** Sign-out: forget the old account's cached entitlement locally. The SDK identity is left as-is (no logOut), so
+   *  signing back into the same account reuses the same RevenueCat customer. */
+  const clearIdentity = useCallback(async () => {
+    setBoundId(null);
+    await queryClient.cancelQueries({ queryKey: ["revenuecat"] });
+    queryClient.removeQueries({ queryKey: ["revenuecat", "customer-info"] });
+    queryClient.removeQueries({ queryKey: ["revenuecat", "app-user-id"] });
+  }, [queryClient]);
+
+  const ready = rcEnabled && !!boundId;
 
   const customerInfoQuery = useQuery({
     queryKey: ["revenuecat", "customer-info"],
     queryFn: () => Purchases.getCustomerInfo(),
-    enabled: rcEnabled,
+    enabled: ready,
     staleTime: 60 * 1000,
   });
 
   const appUserIdQuery = useQuery({
     queryKey: ["revenuecat", "app-user-id"],
     queryFn: () => Purchases.getAppUserID(),
-    enabled: rcEnabled,
+    enabled: ready,
     staleTime: 60 * 1000,
   });
 
   const offeringsQuery = useQuery({
     queryKey: ["revenuecat", "offerings"],
     queryFn: () => Purchases.getOfferings(),
-    enabled: rcEnabled,
+    enabled: ready,
     staleTime: 300 * 1000,
   });
 
   useEffect(() => {
-    if (!rcEnabled) return;
+    if (!ready) return;
     const listener = (info: CustomerInfo) => queryClient.setQueryData(["revenuecat", "customer-info"], info);
     Purchases.addCustomerInfoUpdateListener(listener);
     return () => { Purchases.removeCustomerInfoUpdateListener(listener); };
-  }, [queryClient]);
+  }, [queryClient, ready]);
 
   const purchaseMutation = useMutation({
     mutationFn: async (packageToPurchase: PurchasesPackage) => {
       const id = await Purchases.getAppUserID();
-      if (!id || id.startsWith("$RCAnonymousID:")) throw new Error("identity_not_ready");
+      if (!boundId || id !== boundId || isAnonymous(id)) throw new Error("identity_not_ready");
       const { customerInfo } = await Purchases.purchasePackage(packageToPurchase);
       return customerInfo;
     },
-    // Browser Mode (purchases-js) doesn't always emit the customer-info listener; seed the cache with the returned info.
     onSuccess: info => queryClient.setQueryData(["revenuecat", "customer-info"], info),
   });
 
   const restoreMutation = useMutation({
-    mutationFn: () => Purchases.restorePurchases(),
+    mutationFn: async () => {
+      if (!rcEnabled) throw new Error("Restore Purchases is available in the iOS and Android app.");
+      if (!boundId || (await Purchases.getAppUserID()) !== boundId) throw new Error("identity_not_ready");
+      return Purchases.restorePurchases();
+    },
     onSuccess: info => queryClient.setQueryData(["revenuecat", "customer-info"], info),
   });
 
   const isSubscribed = customerInfoQuery.data?.entitlements.active?.[REVENUECAT_ENTITLEMENT_IDENTIFIER] !== undefined;
   const appUserId = appUserIdQuery.data;
-  const identityReady = !!appUserId && !appUserId.startsWith("$RCAnonymousID:");
+  const identityReady = !!boundId && appUserId === boundId && !isAnonymous(appUserId);
 
   return {
     updateIdentity,
+    bind,
+    clearIdentity,
     customerInfo: customerInfoQuery.data,
     offerings: offeringsQuery.data,
     offeringsError: offeringsQuery.error as Error | null,
     isSubscribed,
     identityReady,
-    isLoading: customerInfoQuery.isLoading || offeringsQuery.isLoading,
+    // Native: loading until the account is bound and offerings/customer info arrive. Web: never loading (no SDK).
+    isLoading: rcEnabled && (!ready || customerInfoQuery.isLoading || offeringsQuery.isLoading),
     purchase: purchaseMutation.mutateAsync,
     restore: restoreMutation.mutateAsync,
     isPurchasing: purchaseMutation.isPending,

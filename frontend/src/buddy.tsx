@@ -7,7 +7,10 @@ import { LinearGradient } from "expo-linear-gradient";
 import { colors, useTheme } from "./theme";
 import { BuddyFace } from "./buddy-face";
 import { ExtraAccessory, ExtraHat, NomShoes, ShapeDetails } from "./buddy-extras";
-import { NomOutfit } from "./nom-outfit";
+import { NomOutfit, outfitSleeve } from "./nom-outfit";
+import { NomEffect, PremiumGlasses, PREMIUM_GLASSES_IDS } from "./nom-premium";
+import { NomArms, NomFeet } from "./nom-limbs";
+import { MOTION, SECONDARY, armPose } from "./nom-motion";
 import { nomRig, rigShapeStyle, NomRig } from "./nom-rig";
 import { nomFromLegacy, NomAccessory, NomState } from "./nom-state";
 import { Icon } from "./ui";
@@ -24,13 +27,18 @@ const SKINS: Record<string, { body: string; cheek: string }> = {
   skin_blueberry: { body: "#7D8CFF", cheek: "#5A66D6" },
   skin_mint: { body: "#8FE3C6", cheek: "#5FC7A3" },
   skin_midnight: { body: "#3E4160", cheek: "#6A6E99" },
+  skin_lavender: { body: "#C9B6FF", cheek: "#A68CF2" },
+  skin_lemon: { body: "#FFE28A", cheek: "#F2B84B" },
+  skin_galaxy: { body: "#5B4B9E", cheek: "#8E7CC3" },
 };
 const BACKGROUNDS: Record<string, string[]> = {
   bg_cream: ["#FFE9DF", "#FFF3EC"], bg_sunrise: ["#FFD6A5", "#FFADAD"], bg_ocean: ["#A0E7FF", "#4CC9F0"],
   bg_forest: ["#B7E4C7", "#52B788"], bg_night: ["#3A3D5C", "#1E2038"], bg_confetti: ["#FFE1F0", "#D9F0FF"],
+  bg_beach: ["#FFF1C1", "#7FD8FF"], bg_sunset: ["#FFB199", "#FF6B9D"], bg_space: ["#0B1026", "#3B2F7A"],
+  bg_neon: ["#2A0A4A", "#FF2E97"], bg_meadow: ["#D4FC79", "#96E6A1"], bg_candy: ["#FFD1E8", "#FFF4B8"],
 };
 
-export const DEFAULT_EQUIPPED: Equipped = { skin: "skin_classic", hat: "hat_none", glasses: "glasses_none", accessory: "acc_none", outfit: "outfit_none", background: "bg_cream", shape: "shape_round", shoes: "shoes_none" };
+export const DEFAULT_EQUIPPED: Equipped = { skin: "skin_classic", hat: "hat_none", glasses: "glasses_none", accessory: "acc_none", outfit: "outfit_none", background: "bg_cream", shape: "shape_round", shoes: "shoes_none", effect: "effect_none" };
 
 type Props = { state?: BuddyState; nom?: NomState | null; equipped?: Partial<Equipped>; size?: number; animate?: boolean; showBackground?: boolean; level?: number; testID?: string; reactionKey?: string };
 
@@ -42,7 +50,10 @@ export function levelTier(level: number) {
   };
 }
 
-export function BuddyAvatar({ state = "neutral", nom, equipped, size = 120, animate = true, showBackground = true, level = 1, testID, reactionKey }: Props) {
+// Memoised: Home/Progress re-render often (summary, reactions, auth refreshes) and each avatar is ~80 views + rig maths.
+export const BuddyAvatar = React.memo(BuddyAvatarImpl);
+
+function BuddyAvatarImpl({ state = "neutral", nom, equipped, size = 120, animate = true, showBackground = true, level = 1, testID, reactionKey }: Props) {
   const { scheme } = useTheme();
   const n = nom ?? nomFromLegacy(state);
   const tier = levelTier(level);
@@ -55,33 +66,38 @@ export function BuddyAvatar({ state = "neutral", nom, equipped, size = 120, anim
   const W = rig.width, H = rig.height;
   const has = (a: NomAccessory) => n.accessories.includes(a);
 
-  const y = useSharedValue(0), sc = useSharedValue(1), rot = useSharedValue(0), x = useSharedValue(0);
+  // Motion language (see nom-motion.ts): one hop cycle drives height, squash & stretch (volume-preserving), tilt and sway.
+  // Idle is the same cycle at breathing amplitude, so every state feels like the same living body.
+  const y = useSharedValue(0), sx = useSharedValue(1), sy = useSharedValue(1), rot = useSharedValue(0), x = useSharedValue(0);
   useEffect(() => {
-    cancelAnimation(y); cancelAnimation(sc); cancelAnimation(rot); cancelAnimation(x);
-    y.value = 0; sc.value = 1; rot.value = 0; x.value = 0;
+    [y, sx, sy, rot, x].forEach(cancelAnimation);
+    y.value = 0; sx.value = 1; sy.value = 1; rot.value = 0; x.value = 0;
     if (!animate) return;
-    const a = n.animation;
-    if (a === "celebrate" || a === "bounce") {
-      y.value = withRepeat(withSequence(withTiming(-6 * u, { duration: 450, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 450, easing: Easing.in(Easing.quad) })), -1, false);
-      sc.value = withRepeat(withSequence(withTiming(1.04, { duration: 450 }), withTiming(1, { duration: 450 })), -1, false);
-      if (a === "celebrate") rot.value = withRepeat(withSequence(withTiming(-4, { duration: 450 }), withTiming(4, { duration: 450 })), -1, true);
-    } else if (a === "slow_idle" || a === "stiff") {
-      y.value = withTiming(3 * u, { duration: 500 });
-      sc.value = withRepeat(withSequence(withTiming(0.985, { duration: a === "stiff" ? 2600 : 1500 }), withTiming(1, { duration: a === "stiff" ? 2600 : 1500 })), -1, false);
-      if (a === "slow_idle") rot.value = withRepeat(withSequence(withTiming(-2, { duration: 1600 }), withTiming(2, { duration: 1600 })), -1, true);
-    } else if (a === "shiver") {
-      rot.value = withRepeat(withSequence(withTiming(-1.5, { duration: 90 }), withTiming(1.5, { duration: 90 })), -1, true);
-      y.value = withTiming(2 * u, { duration: 400 });
-    } else if (a === "jitter") {
-      x.value = withRepeat(withSequence(withTiming(-1.2 * u, { duration: 120 }), withTiming(1.2 * u, { duration: 120 })), -1, true);
-      y.value = withRepeat(withSequence(withTiming(-1 * u, { duration: 900 }), withTiming(0, { duration: 900 })), -1, false);
-    } else {
-      y.value = withRepeat(withSequence(withTiming(-2 * u, { duration: 1200, easing: Easing.inOut(Easing.quad) }), withTiming(0, { duration: 1200, easing: Easing.inOut(Easing.quad) })), -1, false);
-      sc.value = withRepeat(withSequence(withTiming(1.015, { duration: 1200 }), withTiming(1, { duration: 1200 })), -1, false);
+    const m = MOTION[n.animation] ?? MOTION.idle;
+    const half = m.period / 2;
+    const rise = { duration: half, easing: Easing.out(Easing.quad) }, fall = { duration: half, easing: Easing.in(Easing.quad) };
+    // Settle to the resting height, then loop the hop. No completion callbacks: a callback that restarts a repeat would
+    // also fire on cancel/unmount and leak an infinite UI-thread animation on an orphaned shared value.
+    y.value = m.bounce > 0 || m.squash > 0
+      ? withSequence(withTiming(m.drop * u, { duration: 400 }), withRepeat(withSequence(withTiming((m.drop - m.bounce) * u, rise), withTiming(m.drop * u, fall)), -1, false))
+      : withTiming(m.drop * u, { duration: 400 });
+    if (m.squash > 0) {
+      // stretch while rising, squash on landing (scaleX moves the opposite way so Nom keeps its volume)
+      sy.value = withRepeat(withSequence(withTiming(1 + m.squash * 0.6, rise), withTiming(1 - m.squash, fall)), -1, false);
+      sx.value = withRepeat(withSequence(withTiming(1 - m.squash * 0.45, rise), withTiming(1 + m.squash * 0.8, fall)), -1, false);
     }
-    return () => { cancelAnimation(y); cancelAnimation(sc); cancelAnimation(rot); cancelAnimation(x); };
-  }, [n.animation, animate, u, y, sc, rot, x, reactionKey]);
-  const bodyStyle = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }, { translateX: x.value }, { scale: sc.value }, { rotate: `${rot.value}deg` }] }));
+    if (m.tilt > 0) rot.value = withRepeat(withSequence(withTiming(-m.tilt, { duration: m.period, easing: Easing.inOut(Easing.sin) }), withTiming(m.tilt, { duration: m.period, easing: Easing.inOut(Easing.sin) })), -1, true);
+    if (m.sway > 0) x.value = withRepeat(withSequence(withTiming(-m.sway * u, { duration: half }), withTiming(m.sway * u, { duration: half })), -1, true);
+    return () => { [y, sx, sy, rot, x].forEach(cancelAnimation); };
+  }, [n.animation, animate, u, y, sx, sy, rot, x, reactionKey]);
+  const bodyStyle = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }, { translateX: x.value }, { scaleX: sx.value }, { scaleY: sy.value }, { rotate: `${rot.value}deg` }] }));
+  // Secondary motion: the hat lags a little behind each hop; the ground shadow shrinks and fades as Nom leaves the floor.
+  const hatStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -y.value * SECONDARY.hatLag }] }));
+  const shadowStyle = useAnimatedStyle(() => {
+    const lift = Math.max(0, -y.value / u);
+    return { opacity: Math.max(0.04, 0.16 - lift * SECONDARY.shadowFadePerUnit), transform: [{ scaleX: Math.max(0.6, 1 - lift * SECONDARY.shadowShrinkPerUnit) }] };
+  });
+  const pose = armPose(n);
 
   const label = `${eq.shape.replace("shape_", "")} Nom is ${n.facialExpression.replace(/_/g, " ")}${n.moods.length ? `, feeling ${n.moods.join(" and ").replace(/_/g, " ")}` : ""}`;
   return (
@@ -106,30 +122,42 @@ export function BuddyAvatar({ state = "neutral", nom, equipped, size = 120, anim
         {[0, 1, 2].map(i => <View key={i} style={{ position: "absolute", top: 13 * u, left: (4 + i * 9) * u, width: 3 * u, height: 5 * u, borderRadius: 2 * u, backgroundColor: colors.water }} />)}
       </View>}
 
-      <Animated.View testID={testID ? `${testID}-body-${n.bodyState}` : undefined} style={[{ width: W * u, height: H * u, marginTop: 8 * u }, bodyStyle]}>
+      <NomEffect id={eq.effect} u={u} bodyHeight={H} animate={animate} />
+      {/* ground shadow: anchors Nom to a floor and reacts to every hop (body top = centered body block + 8u margin) */}
+      <Animated.View pointerEvents="none" style={[styles.groundShadow, { top: ((100 - H - 8) / 2 + 8 + H + 3) * u, width: (W - 10) * u, height: 6 * u, borderRadius: 6 * u, left: (50 - (W - 10) / 2) * u }, shadowStyle]} />
+
+      <Animated.View testID={testID ? `${testID}-body-${n.bodyState}` : undefined} style={[{ width: W * u, height: H * u, marginTop: 8 * u, transformOrigin: "bottom center" }, bodyStyle]}>
         {has("pillow") && <View style={{ position: "absolute", right: -14 * u, top: (H - 16) * u, width: 32 * u, height: 15 * u, borderRadius: 6 * u, backgroundColor: PILLOW, borderWidth: 1.2 * u, borderColor: "#D9C8F5" }} />}
         <ExtraAccessory id={eq.accessory} u={u} w={W} behind />
         <ShapeDetails shape={eq.shape === "shape_cloud" ? eq.shape : ""} u={u} w={W} body={skin.body} />
+        <NomFeet rig={rig} u={u} skin={skin.body} />
         {/* body */}
         <View style={[{ width: W * u, height: H * u, backgroundColor: skin.body, alignItems: "center", overflow: "visible", ...styles.bodyShadow }, shape]}>
-          <View style={[StyleSheet.absoluteFill, shape, { overflow: "hidden" }]}><NomOutfit rig={rig} outfit={eq.outfit} skin={skin.body} u={u} /></View>
+          <View style={[StyleSheet.absoluteFill, shape, { overflow: "hidden" }]}>
+            {/* form shading: soft top-left light, darker lower edge — a round body instead of a flat disc */}
+            <View style={{ position: "absolute", top: 4 * u, left: 10 * u, width: 26 * u, height: 16 * u, borderRadius: 14 * u, backgroundColor: WHITE, opacity: 0.22, transform: [{ rotate: "-18deg" }] }} />
+            <View style={{ position: "absolute", bottom: -10 * u, left: 6 * u, width: (W - 12) * u, height: 22 * u, borderRadius: 40 * u, backgroundColor: INK, opacity: 0.05 }} />
+            {eq.skin === "skin_galaxy" && [[12, 10, 2.5], [40, 6, 1.8], [50, 30, 2.2], [20, 44, 1.6], [34, 52, 2]].map(([x, y, d], i) => <View key={i} style={{ position: "absolute", left: (x + rig.faceOffsetX) * u, top: y * u, width: d * u, height: d * u, borderRadius: d * u, backgroundColor: WHITE, opacity: 0.85 }} />)}
+            <NomOutfit rig={rig} outfit={eq.outfit} skin={skin.body} u={u} />
+          </View>
           <ShapeDetails shape={eq.shape === "shape_dumpling" ? eq.shape : ""} u={u} w={W} body={skin.body} />
           {tier.sheen && <View style={{ position: "absolute", top: 6 * u, left: 12 * u, width: 16 * u, height: 8 * u, borderRadius: 8 * u, backgroundColor: WHITE, opacity: 0.45, transform: [{ rotate: "-20deg" }] }} />}
           {tier.legendary && <View style={[{ position: "absolute", width: W * u, height: H * u, borderWidth: 2.5 * u, borderColor: colors.premium }, shape]} />}
           {rig.bellyBulge > 0 && <View testID={testID ? `${testID}-full-tummy` : undefined} style={[styles.fullTummy, { width: (W * 0.55) * u, height: (10 + rig.bellyBulge) * u, top: (rig.bellyY - 5) * u, borderRadius: 15 * u }]}><View style={[styles.bellyButton, { width: 3 * u, height: 2 * u, top: 5 * u }]} /></View>}
           <View style={{ position: "absolute", left: rig.faceOffsetX * u, top: 0, width: 64 * u, height: 60 * u, transform: [{ scale: rig.faceScale }] }}>
-            <BuddyFace expression={n.facialExpression} u={u} cheek={skin.cheek} midnight={eq.skin === "skin_midnight"} testID={testID ? `${testID}-expression` : undefined} />
+            <BuddyFace expression={n.facialExpression} u={u} cheek={skin.cheek} midnight={eq.skin === "skin_midnight" || eq.skin === "skin_galaxy"} animate={animate} testID={testID ? `${testID}-expression` : undefined} />
           </View>
           <Glasses id={eq.glasses} u={u} rig={rig} />
           <Accessory id={eq.accessory} u={u} rig={rig} />
           {has("thermometer") && <View style={{ position: "absolute", left: (rig.faceOffsetX + 38) * u, top: 39 * u, width: 18 * u, height: 3.2 * u, borderRadius: 2 * u, backgroundColor: WHITE, borderWidth: 0.6 * u, borderColor: INK, transform: [{ rotate: "-18deg" }] }}><View style={{ position: "absolute", right: -1, top: -0.8 * u, width: 5 * u, height: 5 * u, borderRadius: 3 * u, backgroundColor: SICK_RED }} /></View>}
           {has("bandage") && <View style={{ position: "absolute", left: (rig.faceOffsetX + 46) * u, top: 10 * u }}>{[45, -45].map(r => <View key={r} style={{ position: "absolute", width: 10 * u, height: 3 * u, borderRadius: 1.5 * u, backgroundColor: "#F2D5B8", borderWidth: 0.5, borderColor: "#D9B08C", transform: [{ rotate: `${r}deg` }] }} />)}</View>}
         </View>
+        <NomArms rig={rig} u={u} skin={skin.body} pose={pose} sleeve={outfitSleeve(eq.outfit)} animate={animate} />
         {has("blanket") && <View style={{ position: "absolute", left: -5 * u, top: (rig.waistY - 1) * u, width: (W + 10) * u, height: (H - rig.waistY + 4) * u, borderRadius: 8 * u, borderTopLeftRadius: 14 * u, borderTopRightRadius: 14 * u, backgroundColor: BLANKET, overflow: "hidden" }}>
           {[0, 1, 2, 3].map(i => <View key={i} style={{ position: "absolute", left: (i * ((W + 10) / 4) + 3) * u, top: 0, width: 4 * u, height: "100%", backgroundColor: WHITE, opacity: 0.35 }} />)}
         </View>}
         {has("ice_pack") && <View style={{ position: "absolute", left: (rig.centerX - 11) * u, top: -6 * u, width: 22 * u, height: 9 * u, borderRadius: 5 * u, backgroundColor: ICE, borderWidth: 0.8 * u, borderColor: colors.water, alignItems: "center", justifyContent: "center" }}><Icon name="snow" size={6 * u} color={colors.water} /></View>}
-        <View style={{ position: "absolute", left: (rig.faceOffsetX + rig.hatX) * u, top: rig.hatLift * u, width: 64 * u, height: 60 * u }}><Hat id={eq.hat} u={u} /></View>
+        <Animated.View style={[{ position: "absolute", left: (rig.faceOffsetX + rig.hatX) * u, top: rig.hatLift * u, width: 64 * u, height: 60 * u }, hatStyle]}><Hat id={eq.hat} u={u} /></Animated.View>
         <NomShoes id={eq.shoes} u={u} w={W} />
         {/* contextual props (hydration / protein / hunger) */}
         {has("water_drop") && <View style={[styles.prop, { right: -8 * u, top: 28 * u, width: 20 * u, height: 20 * u, borderRadius: 10 * u }]}><Icon name="water" size={12 * u} color={colors.water} /></View>}
@@ -144,12 +172,20 @@ function Hat({ id, u }: { id: string; u: number }) {
   const top = -10 * u;
   switch (id) {
     case "hat_cap": return (<View style={{ position: "absolute", top, left: 8 * u, alignItems: "center" }}>
-      <View style={{ width: 46 * u, height: 20 * u, borderTopLeftRadius: 23 * u, borderTopRightRadius: 23 * u, backgroundColor: colors.brandPrimary }} />
-      <View style={{ width: 30 * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: "#E85D53", alignSelf: "flex-end", marginTop: -2 * u, marginRight: -16 * u }} /></View>);
+      <View style={{ width: 46 * u, height: 20 * u, borderTopLeftRadius: 23 * u, borderTopRightRadius: 23 * u, backgroundColor: colors.brandPrimary, overflow: "hidden" }}>
+        <View style={{ position: "absolute", top: 3 * u, left: 8 * u, width: 14 * u, height: 7 * u, borderRadius: 7 * u, backgroundColor: WHITE, opacity: 0.3, transform: [{ rotate: "-20deg" }] }} />
+        <View style={{ position: "absolute", top: 0, left: 22 * u, width: 1.5 * u, height: 20 * u, backgroundColor: INK, opacity: 0.15 }} />
+      </View>
+      <View style={{ position: "absolute", top: -2 * u, width: 6 * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: "#E85D53" }} />
+      <View style={{ width: 30 * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: "#E85D53", alignSelf: "flex-end", marginTop: -2 * u, marginRight: -16 * u, shadowColor: INK, shadowOpacity: 0.2, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }} /></View>);
     case "hat_beanie": return (<View style={{ position: "absolute", top: top - 4 * u, left: 8 * u, alignItems: "center" }}>
-      <View style={{ width: 8 * u, height: 8 * u, borderRadius: 4 * u, backgroundColor: "#7D8CFF" }} />
-      <View style={{ width: 48 * u, height: 22 * u, borderTopLeftRadius: 24 * u, borderTopRightRadius: 24 * u, backgroundColor: "#5A66D6", marginTop: -2 * u }} />
-      <View style={{ width: 50 * u, height: 7 * u, borderRadius: 3 * u, backgroundColor: "#7D8CFF", marginTop: -3 * u }} /></View>);
+      <View style={{ width: 9 * u, height: 9 * u, borderRadius: 5 * u, backgroundColor: "#7D8CFF", borderWidth: 1 * u, borderColor: "#A5AEFF" }} />
+      <View style={{ width: 48 * u, height: 22 * u, borderTopLeftRadius: 24 * u, borderTopRightRadius: 24 * u, backgroundColor: "#5A66D6", marginTop: -2 * u, overflow: "hidden" }}>
+        {[0, 1, 2, 3, 4].map(i => <View key={i} style={{ position: "absolute", top: 4 * u, left: (6 + i * 9) * u, width: 2 * u, height: 18 * u, borderRadius: 1, backgroundColor: INK, opacity: 0.12 }} />)}
+      </View>
+      <View style={{ width: 50 * u, height: 8 * u, borderRadius: 3 * u, backgroundColor: "#7D8CFF", marginTop: -3 * u, overflow: "hidden" }}>
+        {[0, 1, 2, 3, 4, 5, 6].map(i => <View key={i} style={{ position: "absolute", top: 0, left: (3 + i * 7) * u, width: 1.5 * u, height: 8 * u, backgroundColor: INK, opacity: 0.15 }} />)}
+      </View></View>);
     case "hat_cowboy": return (<View style={{ position: "absolute", top: top - 4 * u, left: 2 * u, alignItems: "center" }}>
       <View style={{ width: 28 * u, height: 18 * u, borderTopLeftRadius: 10 * u, borderTopRightRadius: 10 * u, backgroundColor: "#9C6B3D" }} />
       <View style={{ width: 60 * u, height: 8 * u, borderRadius: 4 * u, backgroundColor: "#7A5230", marginTop: -3 * u }} /></View>);
@@ -158,10 +194,13 @@ function Hat({ id, u }: { id: string; u: number }) {
       <View style={{ width: 40 * u, height: 14 * u, borderRadius: 4 * u, backgroundColor: WHITE, borderWidth: 1, borderColor: "#E5DDD5" }} /></View>);
     case "hat_crown": case "hat_gold_crown": {
       const c = id === "hat_gold_crown" ? "#E5B62E" : "#FFD166";
+      const jewels = id === "hat_gold_crown" ? [colors.error, colors.water, colors.success] : [colors.brandPrimary];
       return (<View style={{ position: "absolute", top: top - 4 * u, left: 16 * u, alignItems: "center" }}>
-        <View style={{ flexDirection: "row", gap: 2 * u }}>{[0, 1, 2].map(i => <View key={i} style={{ width: 0, height: 0, borderLeftWidth: 5 * u, borderRightWidth: 5 * u, borderBottomWidth: 10 * u, borderLeftColor: "transparent", borderRightColor: "transparent", borderBottomColor: c }} />)}</View>
-        <View style={{ width: 34 * u, height: 10 * u, backgroundColor: c, borderRadius: 2 * u, marginTop: -1 }} />
-        {id === "hat_gold_crown" && <View style={{ position: "absolute", bottom: 3 * u, width: 5 * u, height: 5 * u, borderRadius: 3 * u, backgroundColor: colors.error }} />}</View>);
+        <View style={{ flexDirection: "row", gap: 2 * u }}>{[0, 1, 2].map(i => <View key={i} style={{ width: 0, height: 0, borderLeftWidth: 5 * u, borderRightWidth: 5 * u, borderBottomWidth: (i === 1 ? 12 : 10) * u, borderLeftColor: "transparent", borderRightColor: "transparent", borderBottomColor: c, marginTop: i === 1 ? -2 * u : 0 }} />)}</View>
+        {[0, 1, 2].map(i => <View key={`t${i}`} style={{ position: "absolute", top: (i === 1 ? -4 : -2) * u, left: (3 + i * 12) * u, width: 4 * u, height: 4 * u, borderRadius: 2 * u, backgroundColor: c, borderWidth: 0.6 * u, borderColor: "#C9932F" }} />)}
+        <View style={{ width: 34 * u, height: 11 * u, backgroundColor: c, borderRadius: 2 * u, marginTop: -1, borderBottomWidth: 2 * u, borderBottomColor: "#C9932F", flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 4 * u }}>
+          {jewels.map((j, i) => <View key={i} style={{ width: 5 * u, height: 5 * u, borderRadius: i === 1 ? 1 * u : 3 * u, backgroundColor: j, transform: [{ rotate: i === 1 ? "45deg" : "0deg" }] }} />)}
+        </View></View>);
     }
     case "hat_party": return (<View style={{ position: "absolute", top: top - 12 * u, left: 24 * u, alignItems: "center" }}>
       <View style={{ width: 0, height: 0, borderLeftWidth: 9 * u, borderRightWidth: 9 * u, borderBottomWidth: 24 * u, borderLeftColor: "transparent", borderRightColor: "transparent", borderBottomColor: colors.protein }} />
@@ -172,6 +211,7 @@ function Hat({ id, u }: { id: string; u: number }) {
 
 function Glasses({ id, u, rig }: { id: string; u: number; rig: NomRig }) {
   if (id === "glasses_none") return null;
+  if (PREMIUM_GLASSES_IDS.includes(id)) return <View style={{ position: "absolute", top: (rig.eyeY - 1) * u }}><PremiumGlasses id={id} u={u} /></View>;
   const dark = id === "glasses_sun";
   const star = id === "glasses_star";
   return (
@@ -188,7 +228,6 @@ function Glasses({ id, u, rig }: { id: string; u: number; rig: NomRig }) {
 function Accessory({ id, u, rig }: { id: string; u: number; rig: NomRig }) {
   const W = rig.width;
   switch (id) {
-    case "acc_scarf": return <View style={{ position: "absolute", top: (rig.neckY - 3) * u, width: (W - 8) * u, height: 8 * u, borderRadius: 4 * u, backgroundColor: colors.error }} />;
     case "acc_headphones": return (<View style={{ position: "absolute", top: -4 * u, width: (W + 4) * u, height: 30 * u, alignItems: "center" }}>
       <View style={{ width: (W - 2) * u, height: 26 * u, borderTopLeftRadius: 31 * u, borderTopRightRadius: 31 * u, borderWidth: 3 * u, borderBottomWidth: 0, borderColor: INK }} />
       <View style={{ position: "absolute", left: 0, top: 18 * u, width: 10 * u, height: 14 * u, borderRadius: 4 * u, backgroundColor: INK }} />
@@ -196,11 +235,18 @@ function Accessory({ id, u, rig }: { id: string; u: number; rig: NomRig }) {
     case "acc_backpack": return (<View style={{ position: "absolute", top: (rig.torsoTop - 12) * u, left: 0, width: W * u, height: 26 * u }}>{[rig.shoulderL, rig.shoulderR].map((x, i) => <View key={i} style={{ position: "absolute", left: (x - 2.5) * u, width: 5 * u, height: 26 * u, borderRadius: 2 * u, backgroundColor: "#6B4F3A" }} />)}</View>);
     case "acc_headband": return <View style={{ position: "absolute", top: 12 * u, width: (W - 4) * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: colors.brandPrimary }}><View style={{ alignSelf: "center", width: 10 * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: WHITE, opacity: 0.8 }} /></View>;
     case "acc_sweatband": return <View style={{ position: "absolute", top: 12 * u, width: (W - 4) * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: colors.protein }} />;
-    case "acc_bowtie": return (<View style={{ position: "absolute", top: (rig.neckY - 2) * u, flexDirection: "row", alignItems: "center" }}>
-      <View style={{ width: 0, height: 0, borderTopWidth: 5 * u, borderBottomWidth: 5 * u, borderRightWidth: 9 * u, borderTopColor: "transparent", borderBottomColor: "transparent", borderRightColor: colors.error }} />
-      <View style={{ width: 4 * u, height: 4 * u, borderRadius: 2 * u, backgroundColor: "#C93A5B" }} />
-      <View style={{ width: 0, height: 0, borderTopWidth: 5 * u, borderBottomWidth: 5 * u, borderLeftWidth: 9 * u, borderTopColor: "transparent", borderBottomColor: "transparent", borderLeftColor: colors.error }} /></View>);
-    default: return <ExtraAccessory id={id} u={u} w={W} />;
+    case "acc_bowtie": {
+      // Below the mouth, centred: two rounded loops + a knot, with a darker fold line so it reads as fabric, not two triangles.
+      const red = "#D83A5A", dark = "#A8253F", y = (rig.height - 12) * u;
+      return (<View style={{ position: "absolute", top: y, flexDirection: "row", alignItems: "center" }} testID="acc-bowtie">
+        {[0, 1].map(i => <View key={i} style={{ width: 11 * u, height: 8 * u, backgroundColor: red, borderRadius: 4 * u, [i === 0 ? "borderTopRightRadius" : "borderTopLeftRadius"]: 1.5 * u, [i === 0 ? "borderBottomRightRadius" : "borderBottomLeftRadius"]: 1.5 * u, transform: [{ rotate: i === 0 ? "-6deg" : "6deg" }], overflow: "hidden" }}>
+          <View style={{ position: "absolute", top: 3.2 * u, left: i === 0 ? 2 * u : 4 * u, width: 5 * u, height: 1.2 * u, borderRadius: 1, backgroundColor: dark, opacity: 0.7 }} />
+          <View style={{ position: "absolute", top: 1 * u, left: i === 0 ? 1.5 * u : 6 * u, width: 3 * u, height: 2 * u, borderRadius: 2 * u, backgroundColor: WHITE, opacity: 0.35 }} />
+        </View>)}
+        <View style={{ position: "absolute", left: 9.5 * u, top: 1 * u, width: 4.5 * u, height: 6 * u, borderRadius: 2 * u, backgroundColor: dark, borderWidth: 0.6 * u, borderColor: INK }} />
+      </View>);
+    }
+    default: return <ExtraAccessory id={id} u={u} w={W} rig={rig} />;
   }
 }
 
@@ -210,6 +256,7 @@ const styles = StyleSheet.create({
   fullTummy: { position: "absolute", backgroundColor: WHITE, opacity: 0.25, alignItems: "center" },
   bellyButton: { backgroundColor: INK, borderRadius: 2 },
   bodyShadow: { shadowColor: INK, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 10, elevation: 4 },
+  groundShadow: { position: "absolute", backgroundColor: INK },
   prop: { position: "absolute", backgroundColor: WHITE, alignItems: "center", justifyContent: "center", shadowColor: INK, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 4, elevation: 2 },
 });
 

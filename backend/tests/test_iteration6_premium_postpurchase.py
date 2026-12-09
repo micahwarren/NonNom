@@ -105,7 +105,7 @@ def test_saved_meals_cap_by_plan(api_client):
     # isolated free user to avoid mutating persistent QA account data
     email = f"test_i6_freecap_{int(time.time() * 1000)}@example.com"
     password = "Pass1234!"
-    signup = api_client.post(f"{API}/auth/signup", json={"email": email, "password": password, "name": "TEST I6"}, timeout=40)
+    signup = api_client.post(f"{API}/auth/signup", json={"accept_terms": True, "email": email, "password": password, "name": "TEST I6"}, timeout=40)
     assert signup.status_code == 201, signup.text
     free_headers = {"Authorization": f"Bearer {signup.json()['access_token']}", "Content-Type": "application/json"}
     try:

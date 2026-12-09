@@ -16,11 +16,13 @@ export default function FeedMe() {
   const { user, isPremium } = useAuth();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{ remaining: Targets; suggestions: Suggestion[] } | null>(null);
+  const [usage, setUsage] = useState<{ used: number; limit: number | null } | null>(null); // free picks (logging an idea) — authoritative from /me/usage
   const [error, setError] = useState<{ msg: string; status: number } | null>(null);
   const [recipe, setRecipe] = useState<Suggestion | null>(null);
   const [logging, setLogging] = useState<Suggestion | null>(null);
   const [meal, setMeal] = useState<Meal>("lunch");
   const [busy, setBusy] = useState(false);
+  const [logError, setLogError] = useState<{ msg: string; status: number } | null>(null); // shown inside the sheet: root toasts sit behind this native modal on iOS
   const [seen, setSeen] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
 
@@ -30,21 +32,37 @@ export default function FeedMe() {
     catch (e: any) { toast.show(e.message ?? "Couldn't save", { icon: "alert-circle" }); }
   }
 
+  const refreshUsage = () => { if (!isPremium) api.usage().then(u => setUsage(u.meal_recommendation ?? null)).catch(() => {}); };
+  // Ideas are free to generate and refresh as often as you like; only logging one counts toward the free allowance.
   async function load(exclude: string[] = []) {
     setLoading(true); setError(null);
     try { const r = await api.feedMe(exclude); track("feed_me_used"); setData(r); setSeen(s => [...s, ...r.suggestions.map(x => x.name)].slice(-12)); }
-    catch (e: any) { setError({ msg: e.message, status: e.status ?? 0 }); } finally { setLoading(false); }
+    catch (e: any) {
+      // Only quota/offline/timeout messages are safe to show verbatim; anything else (provider outage, proxy error page,
+      // malformed body) gets one calm line. The real status is already logged by the api layer.
+      const status = e.status ?? 0;
+      const msg = status === 429 || status === 402 || status === 0 ? e.message : "Nom couldn't come up with a suggestion right now. Try again in a moment.";
+      setError({ msg, status });
+    } finally { setLoading(false); }
   }
-  useEffect(() => { load(); }, []);
-  useEffect(() => { if (isPremium && error?.status === 402) void load(); }, [isPremium, error?.status]);
+  const picksLeft = !isPremium && usage?.limit != null ? Math.max(0, usage.limit - usage.used) : null;
+  function openLog(s: Suggestion) {
+    // Free picks used up → go straight to the Premium prompt (no failed request); Premium is unlimited.
+    setLogError(picksLeft === 0 ? { msg: `You've used today's ${usage!.limit} free picks. Premium lets you log unlimited meal ideas.`, status: 402 } : null);
+    setLogging(s);
+  }
+  useEffect(() => { load(); refreshUsage(); }, []);
+  useEffect(() => { refreshUsage(); }, [isPremium]);
 
   async function logIt() {
     if (!logging) return;
     setBusy(true);
     try {
-      await api.logFood({ name: logging.name, calories: logging.calories, protein_g: logging.protein_g, carbs_g: logging.carbs_g, fat_g: logging.fat_g, serving_label: "1 serving", meal, source: "describe", data_source: "ai_estimate" });
-      track("meal_logged", { source: "feed_me" }); toast.show(`Logged ${logging.name}`); setLogging(null); router.replace("/(tabs)/log");
-    } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
+      await api.logSuggestion({ name: logging.name, calories: logging.calories, protein_g: logging.protein_g, carbs_g: logging.carbs_g, fat_g: logging.fat_g, serving_label: "1 serving", meal });
+      track("meal_logged", { source: "feed_me" }); toast.show(`Logged ${logging.name}`); setLogging(null); router.dismissTo("/(tabs)/log");
+    } catch (e: any) {
+      setLogError({ msg: e.message, status: e.status ?? 0 }); refreshUsage(); // stays in the sheet so the reason is visible
+    } finally { setBusy(false); }
   }
 
   const r = data?.remaining;
@@ -68,10 +86,8 @@ export default function FeedMe() {
             <BuddyAvatar state="doing_well" equipped={user?.buddy?.equipped} size={100} />
             <Text style={styles.status}>Buddy is thinking about what fits…</Text>
           </View>
-        ) : error ? (
-          <Card>{error.status === 402 && !isPremium
-            ? <ErrorState title="Free limit reached" message={error.msg} retryTitle="Try Premium" onRetry={() => router.push("/paywall")} secondaryTitle="Search foods" onSecondary={() => router.replace("/search")} />
-            : <ErrorState title="Buddy is stumped" message={error.msg} onRetry={() => load()} />}</Card>
+        ) : error && !data ? (
+          <Card><ErrorState title={error.status === 429 ? "That's plenty of ideas for today" : "Buddy is stumped"} message={error.msg} onRetry={error.status === 429 ? undefined : () => load()} /></Card>
         ) : (
           <>
             {data?.suggestions.map((s, i) => (
@@ -84,13 +100,18 @@ export default function FeedMe() {
                 <Text style={styles.desc}>{s.description}</Text>
                 <View style={styles.reason}><Icon name="checkmark-circle" size={14} color={colors.success} /><Text style={styles.reasonText}>{s.reason}</Text></View>
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                  <Button title="Log this" size="sm" onPress={() => setLogging(s)} style={{ flex: 1 }} testID={`log-suggestion-${i}`} />
+                  <Button title="Log this" size="sm" onPress={() => openLog(s)} style={{ flex: 1 }} testID={`log-suggestion-${i}`} />
                   <Button title="Recipe" size="sm" variant="secondary" onPress={() => setRecipe(s)} style={{ flex: 1 }} testID={`recipe-${i}`} />
                   <Button title="" icon={saved.includes(s.name) ? "bookmark" : "bookmark-outline"} size="sm" variant="secondary" onPress={() => saveSuggestion(s)} testID={`save-suggestion-${i}`} accessibilityLabel="Save meal" />
                 </View>
               </Card>
             ))}
-            <Button title="Another suggestion" icon="refresh" variant="ghost" onPress={() => load(seen)} testID="feed-another" />
+            {error?.status !== 429 && <Button title="Another suggestion" icon="refresh" variant="ghost" onPress={() => load(seen)} testID="feed-another" />}
+            {error && <Text style={[styles.note, { color: colors.textSecondary, fontWeight: "700" }]} testID="feed-refresh-error">{error.msg}</Text>}
+            {picksLeft !== null && usage?.limit != null && <Text style={styles.note} testID="feed-usage">{picksLeft > 0
+              ? `Refresh ideas as often as you like. Logging an idea uses a free pick: ${picksLeft} of ${usage.limit} left today.`
+              : `Refresh ideas as often as you like. You've used today's ${usage.limit} free picks — Premium gives unlimited.`}</Text>}
+            {picksLeft === 0 && <Button title="Go Premium for unlimited picks" icon="sparkles" variant="secondary" onPress={() => router.push("/paywall")} testID="feed-go-premium" />}
             <View style={{ alignItems: "center", gap: 4 }}><SourceTag source="ai_estimate" /><Text style={styles.note}>Nutrition values are per-serving estimates. Nearby restaurant options aren’t available yet.</Text></View>
           </>
         )}
@@ -99,7 +120,7 @@ export default function FeedMe() {
       <Sheet visible={!!recipe} onClose={() => setRecipe(null)} title={recipe?.name}>
         <RecipeBody s={recipe} />
         <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
-          <Button title="Log this meal" onPress={() => { setLogging(recipe); setRecipe(null); }} style={{ flex: 1 }} />
+          <Button title="Log this meal" onPress={() => { if (recipe) openLog(recipe); setRecipe(null); }} style={{ flex: 1 }} />
           <Button title="Save" icon="bookmark-outline" variant="secondary" onPress={() => { if (recipe) { saveSuggestion(recipe); setRecipe(null); } }} />
         </View>
       </Sheet>
@@ -107,7 +128,15 @@ export default function FeedMe() {
         <Text style={styles.desc}>{logging?.calories} kcal · estimated</Text>
         <Text style={[styles.leftLabel, { marginTop: spacing.sm }]}>Meal</Text>
         <MealPicker value={meal} onChange={setMeal} />
-        <Button title="Add to log" onPress={logIt} loading={busy} style={{ marginTop: spacing.md }} testID="feed-confirm-log" />
+        {logError && (
+          <View style={styles.logError} testID="feed-log-error">
+            <Icon name={logError.status === 402 ? "lock-closed" : "alert-circle"} size={16} color={colors.textSecondary} />
+            <Text style={styles.logErrorText}>{logError.msg}</Text>
+          </View>
+        )}
+        {logError?.status === 402 && !isPremium
+          ? <Button title="Try Premium" icon="sparkles" onPress={() => { setLogging(null); router.push("/paywall"); }} style={{ marginTop: spacing.md }} testID="feed-log-premium" />
+          : <Button title={logError ? "Try again" : "Add to log"} onPress={logIt} loading={busy} style={{ marginTop: spacing.md }} testID="feed-confirm-log" />}
       </Sheet>
     </View>
   );
@@ -156,6 +185,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   reason: { flexDirection: "row", alignItems: "flex-start", gap: 6, backgroundColor: colors.success + "14", padding: spacing.sm, borderRadius: radius.md },
   reasonText: { flex: 1, fontSize: fontSize.xs, fontWeight: "700", color: colors.onSurface, lineHeight: 18 },
   note: { fontSize: fontSize.xs, color: colors.muted, textAlign: "center" },
+  logError: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", backgroundColor: colors.surfaceTertiary, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md },
+  logErrorText: { flex: 1, fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 20 },
   step: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", paddingVertical: 6 },
   stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surfaceTertiary, textAlign: "center", lineHeight: 24, fontWeight: "800", fontSize: fontSize.xs, color: colors.onSurface },
   stepText: { flex: 1, fontSize: fontSize.sm, color: colors.onSurface, lineHeight: 20 },

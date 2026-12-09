@@ -117,6 +117,7 @@ async def test_feed_me_retries_once_then_returns_success(monkeypatch):
             "targets": {"calories": 2000, "protein_g": 120, "carbs_g": 220, "fat_g": 70},
             "calories_in": 800,
             "calories_burned": 100,
+            "exercise_adjustment": 100,  # setting "add exercise calories" on (default)
             "protein_g": 40,
             "carbs_g": 90,
             "fat_g": 25,
@@ -156,6 +157,8 @@ async def test_feed_me_retries_once_then_returns_success(monkeypatch):
         calls[status] += 1
 
     monkeypatch.setattr(routes_tracking, "ai_gate", fake_ai_gate)
+    monkeypatch.setattr(routes_tracking, "_idea_refresh_gate", fake_ai_gate)
+    monkeypatch.setattr(routes_tracking, "is_premium", lambda _u: True)  # skip the refresh-cap bookkeeping (covered elsewhere)
     monkeypatch.setattr(routes_tracking, "build_day_summary", fake_summary)
     monkeypatch.setattr(routes_tracking, "ai_json", fake_ai_json)
     monkeypatch.setattr(routes_tracking, "ai_record", fake_record)
@@ -166,13 +169,12 @@ async def test_feed_me_retries_once_then_returns_success(monkeypatch):
     result = await routes_tracking.feed_me(routes_tracking.FeedMeIn(exclude=[]), user=user, tz=0)
 
     assert calls["ai_json"] == 2
-    assert calls["ok"] == 1
-    assert calls["error"] == 0
+    assert calls["ok"] == 0 and calls["error"] == 0  # generating/refreshing ideas never records usage; logging a pick does
     assert result["suggestions"][0]["name"] == "good-second-pass"
 
 
 @pytest.mark.anyio
-async def test_feed_me_error_records_not_ok_usage(monkeypatch):
+async def test_feed_me_error_is_503_and_records_no_usage(monkeypatch):
     calls = {"ok": 0, "error": 0}
 
     async def fake_ai_gate(*_args, **_kwargs):
@@ -183,6 +185,7 @@ async def test_feed_me_error_records_not_ok_usage(monkeypatch):
             "targets": {"calories": 2000, "protein_g": 120, "carbs_g": 220, "fat_g": 70},
             "calories_in": 1000,
             "calories_burned": 0,
+            "exercise_adjustment": 0,
             "protein_g": 60,
             "carbs_g": 100,
             "fat_g": 35,
@@ -195,6 +198,8 @@ async def test_feed_me_error_records_not_ok_usage(monkeypatch):
         calls[status] += 1
 
     monkeypatch.setattr(routes_tracking, "ai_gate", fake_ai_gate)
+    monkeypatch.setattr(routes_tracking, "_idea_refresh_gate", fake_ai_gate)
+    monkeypatch.setattr(routes_tracking, "is_premium", lambda _u: True)  # skip the refresh-cap bookkeeping (covered elsewhere)
     monkeypatch.setattr(routes_tracking, "build_day_summary", fake_summary)
     monkeypatch.setattr(routes_tracking, "ai_json", boom)
     monkeypatch.setattr(routes_tracking, "ai_record", fake_record)
@@ -204,6 +209,11 @@ async def test_feed_me_error_records_not_ok_usage(monkeypatch):
     user = {"_id": "u2", "profile": {"goal": "maintain", "diet": None, "allergies": []}}
     with pytest.raises(HTTPException) as err:
         await routes_tracking.feed_me(routes_tracking.FeedMeIn(exclude=[]), user=user, tz=0)
-    assert err.value.status_code == 502
-    assert calls["ok"] == 0
-    assert calls["error"] == 1
+    assert err.value.status_code == 503
+    assert calls["ok"] == 0 and calls["error"] == 0  # generation is not metered, so a failure records nothing either
+
+
+def test_feed_system_prompt_exists():
+    """Regression: FEED_SYSTEM was once deleted with the weekly report, making every /ai/feed-me call fail with NameError."""
+    import routes_tracking
+    assert isinstance(routes_tracking.FEED_SYSTEM, str) and "suggestions" in routes_tracking.FEED_SYSTEM

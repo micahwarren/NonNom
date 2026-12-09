@@ -28,7 +28,7 @@ def _login_or_signup(session: requests.Session, email: str, password: str, name:
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     signup = session.post(
         f"{API}/auth/signup",
-        json={"email": email, "password": password, "name": name},
+        json={"email": email, "password": password, "name": name, "accept_terms": True},
         timeout=40,
     )
     assert signup.status_code == 201, signup.text
@@ -41,7 +41,7 @@ def _create_temp_user(session: requests.Session, prefix: str = "iter5") -> dict[
     password = "Pass1234!"
     signup = session.post(
         f"{API}/auth/signup",
-        json={"email": email, "password": password, "name": "TEST Iter5"},
+        json={"email": email, "password": password, "name": "TEST Iter5", "accept_terms": True},
         timeout=40,
     )
     assert signup.status_code == 201, signup.text
@@ -243,7 +243,7 @@ def test_reactions_emitted_unique_ids_and_failures_no_reaction(api_client):
         _delete_account(api_client, headers)
 
 
-# Full-state boundary: +99.9 not full; +100 full; deleting food reverses below threshold.
+# Sleepy/full boundary uses a meaningful tolerance: +224.9 is not sleepy; +225 is sleepy for a 1000 kcal target.
 def test_full_state_boundary_and_reversal(api_client):
     temp = _create_temp_user(api_client, "iter5_full")
     headers = temp["headers"]
@@ -259,7 +259,7 @@ def test_full_state_boundary_and_reversal(api_client):
         f1 = api_client.post(
             f"{API}/food",
             headers=headers,
-            json={"name": "TEST_full_1099_9", "calories": 1099.9, "protein_g": 40, "carbs_g": 120, "fat_g": 30, "meal": "dinner", "source": "manual", "data_source": "user"},
+            json={"name": "TEST_full_1224_9", "calories": 1224.9, "protein_g": 40, "carbs_g": 120, "fat_g": 30, "meal": "dinner", "source": "manual", "data_source": "user"},
             timeout=40,
         )
         assert f1.status_code == 201, f1.text
@@ -336,11 +336,17 @@ def test_tiny_delta_reaction_direction_and_weight_neutral(api_client):
         assert base.status_code == 201, base.text
         food_id = base.json()["id"]
 
-        improve = api_client.patch(f"{API}/food/{food_id}", headers=headers, json={"calories": 100.1, "protein_g": 10.01}, timeout=40)
+        # Reactions are time-aware with a noise tolerance: sub-gram edits are "noted", meaningful moves are directional.
+        tiny = api_client.patch(f"{API}/food/{food_id}", headers=headers, json={"calories": 100.1, "protein_g": 10.01}, timeout=40)
+        assert tiny.status_code == 200, tiny.text
+        assert tiny.json()["buddy_reaction"]["direction"] == "noted"
+
+        improve = api_client.patch(f"{API}/food/{food_id}", headers=headers, json={"calories": 300.0, "protein_g": 32.0}, timeout=40)
         assert improve.status_code == 200, improve.text
         assert improve.json()["buddy_reaction"]["direction"] == "improved"
 
-        worsen = api_client.patch(f"{API}/food/{food_id}", headers=headers, json={"calories": 100.0, "protein_g": 10.0}, timeout=40)
+        # Only a clear overage (≥225 kcal / 12% past the full-day target) is "worsened"; trimming intake is informational.
+        worsen = api_client.patch(f"{API}/food/{food_id}", headers=headers, json={"calories": 1300.0, "protein_g": 32.0}, timeout=40)
         assert worsen.status_code == 200, worsen.text
         assert worsen.json()["buddy_reaction"]["direction"] == "worsened"
 

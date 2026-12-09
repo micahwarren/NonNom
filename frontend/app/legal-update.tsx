@@ -40,7 +40,7 @@ export default function LegalUpdate() {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.xl, gap: spacing.md, alignItems: "center" },
+  wrap: { flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl, gap: spacing.md, alignItems: "center" },
   title: { fontSize: fontSize.xxl, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
   p: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22, textAlign: "center" },
   linkRow: { minHeight: 44, justifyContent: "center" },

@@ -5,6 +5,7 @@ from typing import Literal, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
+from core import ApiModel
 from pydantic import BaseModel, Field
 
 from push import notify_user_id
@@ -62,7 +63,7 @@ async def search_users(q: str = Query(min_length=2, max_length=30), user=Depends
 
 
 # --- friends -------------------------------------------------------------------
-class RequestIn(BaseModel):
+class RequestIn(ApiModel):
     username: str = Field(min_length=2, max_length=30)
 
 
@@ -103,14 +104,14 @@ async def send_request(body: RequestIn, user=Depends(current_user)):
             raise HTTPException(409, "You're already friends")
         if existing["requester"] != user["_id"]:  # they asked first → accept
             await db().friendships.update_one({"_id": existing["_id"]}, {"$set": {"status": "accepted", "accepted_at": now_utc()}})
-            await notify_user_id(target["_id"], "friend_activity", "New friend", f"@{user.get('username')} accepted your friend request", "/friends?tab=friends")
+            await notify_user_id(target["_id"], "friend_activity", "New friend! 🎉", f"@{user.get('username')} accepted your friend request! 🤝", "/friends?tab=friends")
             return {"status": "friends", "request_id": str(existing["_id"])}
         raise HTTPException(409, "Request already sent")
     pending = await db().friendships.count_documents({"requester": user["_id"], "status": "pending"})
     if pending >= 50:
         raise HTTPException(429, "Too many pending requests")
     r = await db().friendships.insert_one({"users": [user["_id"], target["_id"]], "requester": user["_id"], "status": "pending", "created_at": now_utc()})
-    await notify_user_id(target["_id"], "friend_activity", "Friend request", f"@{user.get('username')} wants to be friends", "/friends?tab=friends")
+    await notify_user_id(target["_id"], "friend_activity", "Friend request! 👋", f"@{user.get('username')} wants to be friends! 💛", "/friends?tab=friends")
     return {"status": "outgoing", "request_id": str(r.inserted_id)}
 
 
@@ -120,7 +121,7 @@ async def accept_request(request_id: str, user=Depends(current_user)):
     if not r or r["requester"] == user["_id"]:
         raise HTTPException(404, "Request not found")
     await db().friendships.update_one({"_id": r["_id"]}, {"$set": {"status": "accepted", "accepted_at": now_utc()}})
-    await notify_user_id(r["requester"], "friend_activity", "New friend", f"@{user.get('username')} accepted your friend request", "/friends?tab=friends")
+    await notify_user_id(r["requester"], "friend_activity", "New friend! 🎉", f"@{user.get('username')} accepted your friend request! 🤝", "/friends?tab=friends")
     return {"status": "friends"}
 
 
@@ -133,7 +134,7 @@ async def remove_friend(request_id: str, user=Depends(current_user)):
     return {"deleted": True}
 
 
-class BlockIn(BaseModel):
+class BlockIn(ApiModel):
     user_id: str
 
 
@@ -178,13 +179,16 @@ async def redeem_invite(new_user: dict, code: str):
     if not ref or ref["_id"] == new_user["_id"]:
         return False
     await db().referrals.insert_one({"referrer_id": ref["_id"], "invitee_id": new_user["_id"], "code": code, "created_at": now_utc(), "reward_granted": False})
-    await db().friendships.update_one({"users": {"$all": [ref["_id"], new_user["_id"]]}},
-                                      {"$setOnInsert": {"users": [ref["_id"], new_user["_id"]], "requester": ref["_id"], "created_at": now_utc()},
-                                       "$set": {"status": "accepted", "accepted_at": now_utc(), "via": "invite"}}, upsert=True)
+    existing = await db().friendships.find_one({"users": {"$all": [ref["_id"], new_user["_id"]]}})
+    if existing:
+        await db().friendships.update_one({"_id": existing["_id"]}, {"$set": {"status": "accepted", "accepted_at": now_utc(), "via": "invite"}})
+    else:
+        await db().friendships.insert_one({"users": [ref["_id"], new_user["_id"]], "requester": ref["_id"], "created_at": now_utc(),
+                                           "status": "accepted", "accepted_at": now_utc(), "via": "invite"})
     return True
 
 
-class RedeemIn(BaseModel):
+class RedeemIn(ApiModel):
     code: str = Field(min_length=4, max_length=24)
 
 
@@ -224,7 +228,7 @@ async def feed(cursor: Optional[str] = None, user=Depends(current_user), tz: int
     return {"items": items, "next_cursor": str(posts[-1]["_id"]) if has_more and posts else None, "friends_count": len(ids) - 1}
 
 
-class ReactIn(BaseModel):
+class ReactIn(ApiModel):
     type: Literal["high_five", "nice", "fire"]
 
 
@@ -244,7 +248,8 @@ async def react(post_id: str, body: ReactIn, user=Depends(current_user)):
     await db().social_posts.update_one({"_id": p["_id"]}, {"$push": {"reactions": {"user_id": user["_id"], "type": body.type, "at": now_utc()}}})
     if p["user_id"] != user["_id"]:
         label = {"high_five": "high-fived", "nice": "liked", "fire": "hyped"}.get(body.type, "reacted to")
-        await notify_user_id(p["user_id"], "friend_activity", "High five!", f"@{user.get('username')} {label} your post: {p.get('text', '')[:60]}", "/friends", f"{p['_id']}:{user['_id']}:{body.type}")
+        emoji = {"high_five": "🙌", "nice": "👍", "fire": "🔥"}.get(body.type, "💬")
+        await notify_user_id(p["user_id"], "friend_activity", f"High five! {emoji}", f"@{user.get('username')} {label} your post: \"{p.get('text', '')[:60]}\" {emoji}", "/friends", f"{p['_id']}:{user['_id']}:{body.type}")
     return {"my_reaction": body.type}
 
 

@@ -38,6 +38,9 @@ export default function SearchScreen() {
   async function relog(item: FoodEntry) {
     try { await api.duplicateFood(item.id, params.meal); track("meal_logged", { source: "recent" }); toast.show(`Logged ${item.name}`); router.back(); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); }
   }
+  // Let the bottom sheet's <Modal> finish dismissing before this native modal screen goes away. Dismissing both at once
+  // is what left iOS with dead touches after logging.
+  function loggedFromSheet() { setSelected(null); setManual(false); setTimeout(() => router.back(), 320); }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -87,8 +90,8 @@ export default function SearchScreen() {
         />
       )}
 
-      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={() => router.back()} source="search" />
-      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={() => router.back()} />
+      <DbFoodSheet food={selected} onClose={() => setSelected(null)} onLogged={loggedFromSheet} source="search" />
+      <ManualSheet visible={manual} onClose={() => setManual(false)} meal={params.meal} initialName={q} onLogged={loggedFromSheet} />
     </View>
   );
 }

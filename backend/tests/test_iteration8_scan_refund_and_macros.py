@@ -39,7 +39,7 @@ def _signup_or_login(session: requests.Session, email: str, password: str, name:
 
     signup = session.post(
         f"{API}/auth/signup",
-        json={"email": email, "password": password, "name": name},
+        json={"email": email, "password": password, "name": name, "accept_terms": True},
         timeout=40,
     )
     assert signup.status_code == 201, signup.text
@@ -49,7 +49,7 @@ def _signup_or_login(session: requests.Session, email: str, password: str, name:
 def _create_temp_user(session: requests.Session, prefix: str) -> dict:
     email = f"{prefix}_{_ts()}@example.com"
     password = "Pass1234!"
-    signup = session.post(f"{API}/auth/signup", json={"email": email, "password": password, "name": "TEST Iter8"}, timeout=40)
+    signup = session.post(f"{API}/auth/signup", json={"email": email, "password": password, "name": "TEST Iter8", "accept_terms": True}, timeout=40)
     assert signup.status_code == 201, signup.text
     token = signup.json()["access_token"]
     return {"email": email, "password": password, "headers": _auth_headers(token), "id": signup.json()["user"]["id"]}

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import db, current_user, tz_dep, now_utc, local_today, local_now, day_bounds, logger
+from subscriptions import retry_pending_deletions
 from nutrition import user_targets, nom_name_of
 
 PUSH_BASE_URL = "https://integrations.emergentagent.com"
@@ -36,11 +37,19 @@ async def register_push(body: RegisterPushBody, user=Depends(current_user), tz: 
     if resp.status_code == 401:
         raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
     if resp.status_code >= 500:
-        raise HTTPException(502, "Push provider unavailable")
+        raise HTTPException(503, "Push provider unavailable")
     resp.raise_for_status()
     # Remember that this account can receive push + its local timezone so server reminders fire at the right local time.
     await db().users.update_one({"_id": user["_id"]}, {"$set": {"push_registered_at": now_utc(), "push_platform": body.platform, "tz_offset": tz}})
     return {"status": "registered"}
+
+
+@router.delete("/register-push")
+async def unregister_push(user=Depends(current_user)):
+    """Sign-out on a device: stop server-side reminders/pushes for this account until it registers again.
+    Permission and preferences are untouched; the next sign-in on any device calls POST /register-push and resumes."""
+    await db().users.update_one({"_id": user["_id"]}, {"$unset": {"push_registered_at": "", "push_platform": ""}})
+    return {"status": "unregistered"}
 
 
 async def send_push(recipients: list[str], data: dict, idempotency_key: Optional[str] = None) -> None:
@@ -57,7 +66,7 @@ async def send_push(recipients: list[str], data: dict, idempotency_key: Optional
     if resp.status_code == 401:
         raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
     if resp.status_code >= 500:
-        raise HTTPException(502, "Push provider unavailable")
+        raise HTTPException(503, "Push provider unavailable")
     resp.raise_for_status()
 
 
@@ -86,6 +95,7 @@ async def notify_user_id(user_id, pref: str, title: str, message: str, action_ur
 
 # --- scheduled reminders (meal / streak / low macros), local-time aware ------------------------------------------------
 MEAL_WINDOWS = {"breakfast": (8, 0), "lunch": (12, 30), "dinner": (18, 30)}
+MEAL_EMOJI = {"breakfast": "🌅", "lunch": "🥗", "dinner": "🍽️"}
 STREAK_WINDOW = (20, 30)
 TICK_SECONDS = 300
 
@@ -120,12 +130,12 @@ async def reminder_tick():
             if prefs.get(meal) and in_window(h, m):
                 r = await _remaining(user, tz)
                 if meal not in r["meals"] and await _once(user, f"meal_{meal}", day):
-                    low = f" You still have {int(r['protein_left'])}g of protein to go." if r["protein_left"] > 25 and r["entries"] else ""
-                    await notify(user, meal, f"{name} says: time for {meal}", f"Log your {meal} when you're ready.{low}", "/(tabs)/log", f"{user['_id']}:{meal}:{day}")
+                    low = f" You still have {int(r['protein_left'])}g of protein to go!" if r["protein_left"] > 25 and r["entries"] else ""
+                    await notify(user, meal, f"{name} says: time for {meal}! {MEAL_EMOJI.get(meal, '🍽️')}", f"Log your {meal} when you're ready!{low} 😋", "/(tabs)/log", f"{user['_id']}:{meal}:{day}")
         if prefs.get("streak", True) and in_window(*STREAK_WINDOW) and user.get("last_logged_day") != day and await _once(user, "streak", day):
             streak = int(user.get("streak_days") or 0)
-            body = f"Log one thing to keep your {streak}-day streak alive." if streak else "Log one thing today and start a streak."
-            await notify(user, "streak", f"{name} is waiting", body, "/(tabs)", f"{user['_id']}:streak:{day}")
+            body = f"Log one thing to keep your {streak}-day streak alive! 💪" if streak else "Log one thing today and start a streak! ✨"
+            await notify(user, "streak", f"{name} is waiting! 🔥", body, "/(tabs)", f"{user['_id']}:streak:{day}")
 
 
 async def reminder_loop():
@@ -134,6 +144,10 @@ async def reminder_loop():
             await reminder_tick()
         except Exception as e:  # noqa: BLE001
             logger.warning("reminder tick failed: %s", e)
+        try:
+            await retry_pending_deletions(db())
+        except Exception as e:  # noqa: BLE001
+            logger.warning("deletion retry sweep failed: %s", e)
         await asyncio.sleep(TICK_SECONDS)
 
 

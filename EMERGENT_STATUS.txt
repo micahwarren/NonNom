@@ -1,0 +1,10 @@
+?? .emergent/cron/
+?? .emergent/stripped_env_names
+?? .emergent/testing/.runtime/
+?? .emergent/testing/browser_runs/ad967e6b6b8a44c2a49407927e0ea1a9/
+?? .emergent/testing/browser_runs/c63179ecb3da4a5a8bbf7231d199d550/
+?? EMERGENT_GITLOG.txt
+?? EMERGENT_STATUS.txt
+?? audits/revenuecat-cleanup/deletion.lock
+?? audits/revenuecat-cleanup/expanded/run.lock
+?? frontend/yarn.lock

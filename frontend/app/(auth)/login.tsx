@@ -1,20 +1,18 @@
 import React, { useState } from "react";
-import {
-  View, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform,
-  ScrollView, ActivityIndicator,
-} from "react-native";
+import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from "react-native";
 import { Link } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/auth-context";
-import { useThemeStyles, ThemeColors, spacing, radius } from "@/src/theme";
-import { BuddyAvatar } from "@/src/buddy";
+import { useThemeStyles, ThemeColors, spacing, radius, fontSize, shadow } from "@/src/theme";
+import { AuthField, NomStage, SoftBackdrop, nomMood } from "@/src/launch-ui";
+import { AppleSignInBlock } from "@/src/apple-signin";
 
 export default function Login() {
   const { colors, styles } = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { signIn } = useAuth();
-  const [email, setEmail] = useState("demo@nomnom.app");
-  const [password, setPassword] = useState("DemoPass123!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -25,68 +23,54 @@ export default function Login() {
     finally { setBusy(false); }
   }
 
+  // Nom reacts to the moment (cosmetic only): waiting → checking → oops.
+  const nom = err ? nomMood("sad", "slow_idle") : busy ? nomMood("energetic", "bounce") : nomMood("happy", "bounce");
+  const line = err ? "Hmm, that didn't match. Want to try again?" : busy ? "Opening the door…" : "Your buddy missed you.";
+
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.petWrap}>
-          <BuddyAvatar state="doing_well" size={150} />
-        </View>
+      <SoftBackdrop />
+      <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + spacing.lg }]} keyboardShouldPersistTaps="handled">
+        <NomStage nom={nom} size={140} line={line} equipped={{ shape: "shape_squircle" }} testID="login-nom" />
         <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>Your buddy missed you</Text>
 
-        <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            testID="login-email-input"
-            value={email} onChangeText={setEmail}
-            style={styles.input} autoCapitalize="none" keyboardType="email-address"
-            placeholder="you@example.com" placeholderTextColor={colors.muted}
-          />
-        </View>
-        <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            testID="login-password-input"
-            value={password} onChangeText={setPassword}
-            style={styles.input} secureTextEntry
-            placeholder="••••••••" placeholderTextColor={colors.muted}
-          />
+        <View style={styles.card}>
+          <AppleSignInBlock mode="login" onError={setErr} onBusy={setBusy} disabled={busy} />
+          <AuthField icon="mail-outline" label="Email" testID="login-email-input" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="you@example.com" />
+          <AuthField icon="lock-closed-outline" label="Password" secure testID="login-password-input" value={password} onChangeText={setPassword} autoComplete="password" placeholder="••••••••" onSubmitEditing={submit} returnKeyType="go" />
+          <Link href="/(auth)/forgot-password" asChild>
+            <Pressable testID="forgot-password-link" accessibilityRole="link" style={styles.forgot}>
+              <Text style={styles.link}>Forgot password?</Text>
+            </Pressable>
+          </Link>
         </View>
 
         {err && <Text style={styles.err} testID="login-error">{err}</Text>}
+      </ScrollView>
 
-        <Pressable testID="login-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed]} onPress={submit} disabled={busy}>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
+        <Pressable testID="login-submit-button" style={({ pressed }) => [styles.cta, pressed && styles.pressed, busy && { opacity: 0.85 }]} onPress={submit} disabled={busy} accessibilityRole="button" accessibilityLabel="Log in">
           {busy ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.ctaText}>Log in</Text>}
         </Pressable>
-
         <Link href="/(auth)/signup" asChild>
-          <Pressable testID="go-to-signup"><Text style={styles.link}>New here? Create an account</Text></Pressable>
+          <Pressable testID="go-to-signup" style={styles.footerLink}><Text style={styles.footerText}>New here? <Text style={styles.link}>Create an account</Text></Text></Pressable>
         </Link>
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.xl, gap: spacing.md },
-  petWrap: { alignItems: "center", marginBottom: spacing.md },
-  title: { fontSize: 32, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
-  subtitle: { fontSize: 15, color: colors.muted, textAlign: "center", marginBottom: spacing.lg },
-  field: { gap: spacing.xs },
-  label: { fontSize: 13, color: colors.onSurfaceSecondary, fontWeight: "600" },
-  input: {
-    backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg,
-    paddingHorizontal: spacing.lg, paddingVertical: spacing.lg,
-    borderWidth: 1.5, borderColor: colors.border, fontSize: 16, color: colors.onSurface,
-  },
-  cta: {
-    backgroundColor: colors.brandPrimary, paddingVertical: spacing.lg,
-    borderRadius: radius.pill, alignItems: "center", marginTop: spacing.md,
-    shadowColor: colors.brandPrimary, shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35, shadowRadius: 12, elevation: 4,
-  },
-  pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
-  ctaText: { color: colors.onBrandPrimary, fontSize: 17, fontWeight: "800" },
-  link: { color: colors.brandPrimary, textAlign: "center", fontWeight: "700", marginTop: spacing.md },
+  wrap: { paddingHorizontal: spacing.xl, gap: spacing.lg, paddingBottom: spacing.xl },
+  title: { fontSize: fontSize.display, fontWeight: "800", color: colors.onSurface, textAlign: "center", letterSpacing: -1 },
+  card: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md, borderWidth: 1, borderColor: colors.border, ...shadow.card },
+  forgot: { minHeight: 44, justifyContent: "center", alignSelf: "flex-end" },
+  link: { color: colors.brandPrimary, fontWeight: "700" },
   err: { color: colors.error, textAlign: "center", fontWeight: "600" },
+  footer: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, gap: spacing.xs, backgroundColor: colors.surface },
+  cta: { backgroundColor: colors.brandPrimary, height: 56, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", ...shadow.brand },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
+  ctaText: { color: colors.onBrandPrimary, fontSize: fontSize.lg, fontWeight: "800" },
+  footerLink: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  footerText: { color: colors.textSecondary, fontWeight: "600", fontSize: fontSize.sm },
 });

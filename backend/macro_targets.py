@@ -23,23 +23,24 @@ def recommend_macros(profile: dict, calories: int) -> dict:
     if not 1000 <= calories <= 6000:
         raise ValueError("Enter a calorie goal between 1,000 and 6,000 kcal.")
     goal = profile.get("goal") or "maintain"
-    use_goal = goal in ("lose", "gain") and bool(profile.get("goal_weight_kg"))
+    # 0.85–1.0 g protein per POUND of desired body weight (goal weight when set, else current); 1.0 g/lb when active.
+    use_goal = bool(profile.get("goal_weight_kg"))
     reference = float(profile["goal_weight_kg"]) if use_goal else weight
     active = profile.get("activity_level") in ("moderate", "active", "very_active")
-    factor = (2.0 if goal == "lose" else 1.8 if goal == "gain" else 1.6) if active else (1.6 if goal in ("lose", "gain") else 1.2)
+    factor = (1.0 if active else 0.85) * 2.20462  # g per kg equivalent
     baseline_protein = reference * factor
     # Establish a stable protein ENERGY SHARE from the profile-derived plan.
     # Do not use the last saved calorie target as the denominator: that would
     # reset protein back to a fixed g/kg amount after every save/reopen.
     baseline_calories = compute_targets(profile)["calories"]
-    protein_share = min(0.35, max(0.10, baseline_protein * 4 / baseline_calories))
+    protein_share = min(0.40, max(0.10, baseline_protein * 4 / baseline_calories))
     desired_protein = calories * protein_share / 4
 
     # Integer grams, adult AMDR, >=130 g carbs where compatible with input bounds.
     # Reserve carbohydrate and at least 20% fat before setting the protein ceiling.
     min_fat = math.ceil(calories * 0.20 / 9)
     carb_energy = max(520, calories * 0.45)
-    max_protein = math.floor(min(400, calories * 0.35 / 4, (calories - 9 * min_fat - carb_energy) / 4))
+    max_protein = math.floor(min(400, calories * 0.40 / 4, (calories - 9 * min_fat - carb_energy) / 4))
     min_protein = math.ceil(calories * 0.10 / 4)
     protein = min(max_protein, max(min_protein, round(desired_protein)))
     max_fat = math.floor(min(calories * 0.35 / 9, (calories - 4 * protein - carb_energy) / 9))

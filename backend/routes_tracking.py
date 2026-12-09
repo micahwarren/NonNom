@@ -1,45 +1,84 @@
-"""Water, weight, exercise, summaries, progress, weekly report, Feed Me, Buddy cosmetics, achievements, analytics."""
+"""Water, weight, exercise, summaries, progress, Feed Me, Buddy cosmetics, achievements, analytics."""
 from datetime import date, timedelta
 import json
+import os
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from core import ApiModel
+from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
-from core import (db, current_user, bearer, tz_dep, oid, now_utc, local_today, local_now, day_bounds, to_local_day,
-                  ai_gate, ai_record, ai_json, get_object_sync, is_premium, logger)
+from core import (db, current_user, bearer, tz_dep, oid, now_utc, local_today, local_now, day_bounds, to_local_day, parse_day,
+                  ai_gate, ai_record, ai_json, get_object_sync, is_premium, owns_upload_path, logger)
 from meal_suggestions import clean_suggestions
 from buddy_reactions import react_to_log
-from nutrition import (build_day_summary, user_targets, effective_streak, freeze_status, check_achievements, ACHIEVEMENTS,
+from achievements import ACHIEVEMENTS, compute_metrics, progress_for
+from exercise_met import MET_TABLE, resolve, calories_burned, intensity_from_pace, catalog, levels_out, display_name
+from nutrition import (build_day_summary, user_targets, effective_streak, freeze_status, check_achievements, is_consistent_day, target_history, targets_for_day, record_target_history, exercise_adds_calories, CONSISTENCY_TOLERANCE_KCAL,
                        COSMETICS, COSMETIC_BY_ID, DEFAULT_EQUIPPED, cosmetic_available, equipped_for, SCORE_EXPLANATION)
 
 router = APIRouter()
 
 
-class WaterIn(BaseModel):
+class WaterIn(ApiModel):
     amount_ml: int = Field(ge=50, le=2000)
 
 
-class WeightIn(BaseModel):
+class WeightIn(ApiModel):
     weight_kg: float = Field(ge=30, le=350)
     logged_date: Optional[str] = None
 
 
-class ExerciseIn(BaseModel):
+class ExerciseIn(ApiModel):
     activity: str = Field(min_length=1, max_length=60)
     duration_min: int = Field(ge=1, le=600)
-    calories_burned: int = Field(ge=0, le=5000)
+    calories_burned: Optional[int] = Field(default=None, ge=0, le=5000)  # None = logged without a personalised estimate
+    activity_key: Optional[str] = Field(default=None, max_length=40)
+    intensity: Optional[str] = Field(default=None, max_length=30)
+    met: Optional[float] = Field(default=None, ge=0.5, le=25)
+    details: Optional[str] = Field(default=None, max_length=200)
+    source: Literal["manual", "ai"] = "manual"
+    user_corrected: bool = False
 
 
-class EquipIn(BaseModel):
-    category: Literal["skin", "hat", "glasses", "accessory", "outfit", "background", "shape", "shoes"]
+class ExercisePatch(ApiModel):
+    activity: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    duration_min: Optional[int] = Field(default=None, ge=1, le=600)
+    calories_burned: Optional[int] = Field(default=None, ge=0, le=5000)
+    intensity: Optional[str] = Field(default=None, max_length=30)
+    details: Optional[str] = Field(default=None, max_length=200)
+
+
+class ExerciseParseIn(ApiModel):
+    text: str = Field(min_length=3, max_length=500)
+
+
+class ExerciseEstimateIn(ApiModel):
+    activity_key: str = Field(max_length=40)
+    intensity: Optional[str] = Field(default=None, max_length=30)
+    duration_min: int = Field(ge=1, le=600)
+
+
+class EquipIn(ApiModel):
+    category: Literal["skin", "hat", "glasses", "accessory", "outfit", "background", "shape", "shoes", "effect"]
     cosmetic_id: str
 
 
-class EventsIn(BaseModel):
+class EventsIn(ApiModel):
     events: list[dict] = Field(max_length=50)
+
+    @field_validator("events")
+    @classmethod
+    def _cap_event_size(cls, events):
+        for e in events:
+            name = e.get("name")
+            if not isinstance(name, str) or not 1 <= len(name) <= 64:
+                raise ValueError("event name must be 1-64 characters")
+            if len(json.dumps(e, default=str)) > 2048:
+                raise ValueError("event payload too large")
+        return events
 
 
 # --- water -------------------------------------------------------------------
@@ -61,6 +100,27 @@ async def undo_water(log_id: str, user=Depends(current_user), tz: int = Depends(
     return {"deleted": True}
 
 
+@router.post("/water/remove")
+async def remove_water(body: WaterIn, user=Depends(current_user), tz: int = Depends(tz_dep)):
+    """Take water back off today's total (e.g. an accidental extra cup). Newest entries go first; an entry larger than
+    what's left to remove is shrunk rather than deleted, so the total drops by exactly the requested amount (or to 0).
+    Deliberately quiet: no buddy reaction and the client shows no toast — it is an "oops" correction, not a log."""
+    start, end = day_bounds(local_today(tz), tz)
+    logs = await db().water_logs.find({"user_id": user["_id"], "logged_at": {"$gte": start, "$lt": end}}).sort("logged_at", -1).to_list(200)
+    remaining, removed = body.amount_ml, 0
+    for log in logs:
+        if remaining <= 0:
+            break
+        if log["amount_ml"] <= remaining:
+            await db().water_logs.delete_one({"_id": log["_id"]})
+            removed += log["amount_ml"]; remaining -= log["amount_ml"]
+        else:
+            await db().water_logs.update_one({"_id": log["_id"]}, {"$inc": {"amount_ml": -remaining}})
+            removed += remaining; remaining = 0
+    total = sum(l["amount_ml"] for l in logs) - removed
+    return {"removed_ml": removed, "water_ml": total}
+
+
 @router.get("/water")
 async def water_today(user=Depends(current_user), tz: int = Depends(tz_dep)):
     start, end = day_bounds(local_today(tz), tz)
@@ -74,10 +134,7 @@ async def water_today(user=Depends(current_user), tz: int = Depends(tz_dep)):
 async def log_weight(body: WeightIn, user=Depends(current_user), tz: int = Depends(tz_dep)):
     when = now_utc()
     if body.logged_date:
-        try:
-            d = date.fromisoformat(body.logged_date)
-        except ValueError:
-            raise HTTPException(400, "Invalid date")
+        d = parse_day(body.logged_date, tz)
         if d != local_today(tz):
             when = day_bounds(d, tz)[0] + timedelta(hours=12)
     r = await db().weight_logs.insert_one({"user_id": user["_id"], "weight_kg": round(body.weight_kg, 2), "logged_at": when, "source": "manual"})
@@ -94,13 +151,130 @@ async def delete_weight(log_id: str, user=Depends(current_user), tz: int = Depen
     return {"deleted": True}
 
 
+EXERCISE_SYSTEM = (
+    "You interpret a short exercise description. Return ONLY JSON: "
+    '{"activity_key": one of ' + json.dumps(list(MET_TABLE.keys())) + ', "intensity": string|null, "duration_min": number|null, '
+    '"distance_km": number|null, "details": short string}. '
+    "intensity must be one of the level keys for that activity when the text implies it (e.g. brisk, vigorous, game, competitive, "
+    "hatha, power) else null. Convert hours to minutes and miles to km. Never guess a duration that isn't stated or implied. "
+    "Never output calories."
+)
+
+
+def _exercise_weight(user: dict) -> Optional[float]:
+    """Current profile weight, or None. We never assume a body weight — MET estimates need the real one."""
+    w = (user.get("profile") or {}).get("weight_kg")
+    return float(w) if w else None
+
+
+def _exercise_out(d: dict) -> dict:
+    return {"id": str(d["_id"]), "activity": d["activity"], "duration_min": d["duration_min"], "calories_burned": d["calories_burned"],
+            "activity_key": d.get("activity_key"), "intensity": d.get("intensity"), "met": d.get("met"), "details": d.get("details"),
+            "intensity_display": display_name(d["activity_key"], d["intensity"]) if d.get("activity_key") and d.get("intensity") else (d.get("intensity") or None),
+            "source": d.get("source", "manual"), "user_corrected": bool(d.get("user_corrected")),
+            "logged_at": d["logged_at"].isoformat() if hasattr(d["logged_at"], "isoformat") else d["logged_at"]}
+
+
+@router.post("/exercise/parse")
+async def parse_exercise(body: ExerciseParseIn, user=Depends(current_user), tz: int = Depends(tz_dep)):
+    """AI maps text → activity/intensity/duration; calories are computed here from MET × weight × hours."""
+    await ai_gate(user, "exercise_parse", tz)
+    try:
+        parsed = await ai_json(EXERCISE_SYSTEM, body.text, model="gpt-5.4-mini")
+    except Exception as e:
+        logger.exception("exercise parse failed")
+        await ai_record(user, "exercise_parse", "error", {"error": str(e)[:200]})
+        raise HTTPException(503, "Couldn't understand that workout. Try 'walked 45 minutes' or pick an activity manually.")
+    if not isinstance(parsed, dict):
+        parsed = {}
+    duration = parsed.get("duration_min")
+    duration = int(round(float(duration))) if isinstance(duration, (int, float)) and 1 <= float(duration) <= 600 else None
+    distance = parsed.get("distance_km")
+    distance = float(distance) if isinstance(distance, (int, float)) and 0 < float(distance) < 500 else None
+    act = str(parsed.get("activity_key") or "other")
+    intensity = parsed.get("intensity") if isinstance(parsed.get("intensity"), str) else None
+    pace_level = intensity_from_pace(act, distance, duration) if distance and duration else None
+    key, lvl, met, label, assumed = resolve(act, pace_level or intensity)
+    weight_kg = _exercise_weight(user)
+    assumptions = []
+    if assumed:
+        assumptions.append(f"Intensity not stated — assumed {display_name(key, lvl)} ({label}).")
+    if pace_level:
+        assumptions.append(f"Pace from your distance and time → {label}.")
+    if key == "other":
+        assumptions.append("Activity not in our table — using a general effort value.")
+    await ai_record(user, "exercise_parse", "ok", {"activity": key, "has_duration": duration is not None})
+    return {
+        "activity": MET_TABLE[key]["name"], "activity_key": key, "intensity": lvl, "intensity_label": label, "intensity_display": display_name(key, lvl), "met": met,
+        "duration_min": duration, "needs_duration": duration is None, "needs_weight": weight_kg is None, "distance_km": distance,
+        "details": str(parsed.get("details") or "")[:200], "weight_kg": weight_kg,
+        "calories_burned": calories_burned(met, weight_kg, duration) if (duration and weight_kg) else None,
+        "assumptions": assumptions, "method": "MET × body weight (kg) × hours — Compendium of Physical Activities",
+        "levels": levels_out(key),
+    }
+
+
+@router.post("/exercise/estimate")
+async def estimate_exercise(body: ExerciseEstimateIn, user=Depends(current_user)):
+    """Deterministic re-estimate when the user changes duration/intensity on the confirm screen (no AI)."""
+    key, lvl, met, label, assumed = resolve(body.activity_key, body.intensity)
+    weight_kg = _exercise_weight(user)
+    return {"activity_key": key, "intensity": lvl, "intensity_label": label, "intensity_display": display_name(key, lvl), "met": met, "weight_kg": weight_kg,
+            "needs_weight": weight_kg is None, "calories_burned": calories_burned(met, weight_kg, body.duration_min) if weight_kg else None}
+
+
+@router.get("/exercise/catalog")
+async def exercise_catalog(user=Depends(current_user)):
+    return {"activities": catalog()}
+
+
+@router.get("/exercise")
+async def list_exercise(date_str: Optional[str] = Query(default=None, alias="date"), user=Depends(current_user), tz: int = Depends(tz_dep)):
+    day = parse_day(date_str, tz)
+    start, end = day_bounds(day, tz)
+    docs = await db().exercise_logs.find({"user_id": user["_id"], "logged_at": {"$gte": start, "$lt": end}}).sort("logged_at", -1).to_list(100)
+    return {"items": [_exercise_out(d) for d in docs], "total_burned": sum(d.get("calories_burned") or 0 for d in docs)}
+
+
 @router.post("/exercise", status_code=201)
 @react_to_log("exercise")
 async def log_exercise(body: ExerciseIn, user=Depends(current_user), tz: int = Depends(tz_dep)):
     now = now_utc()
     doc = {"user_id": user["_id"], **body.model_dump(), "logged_at": now}
     r = await db().exercise_logs.insert_one(doc)
-    return {"id": str(r.inserted_id), **body.model_dump(), "logged_at": now.isoformat()}
+    doc["_id"] = r.inserted_id
+    unlocked = await check_achievements(user, tz)
+    return {**_exercise_out(doc), "unlocked": unlocked}
+
+
+@router.patch("/exercise/{log_id}")
+@react_to_log("exercise")
+async def edit_exercise(log_id: str, body: ExercisePatch, user=Depends(current_user), tz: int = Depends(tz_dep)):
+    _id = oid(log_id, "log id")
+    existing = await db().exercise_logs.find_one({"_id": _id, "user_id": user["_id"]})
+    if not existing:
+        raise HTTPException(404, "Entry not found")
+    updates = body.model_dump(exclude_none=True)
+    if not updates:
+        return _exercise_out(existing)
+    # Duration/intensity changes re-derive calories from MET unless the user typed calories themselves.
+    weight_kg = _exercise_weight(user)
+    if "calories_burned" not in updates and ("duration_min" in updates or "intensity" in updates) and existing.get("activity_key") and weight_kg:
+        key, lvl, met, _label, _assumed = resolve(existing["activity_key"], updates.get("intensity", existing.get("intensity")))
+        updates.update(intensity=lvl, met=met, calories_burned=calories_burned(met, weight_kg, updates.get("duration_min", existing["duration_min"])))
+    if "calories_burned" in body.model_dump(exclude_none=True):
+        updates["user_corrected"] = True
+    await db().exercise_logs.update_one({"_id": _id}, {"$set": updates})
+    return _exercise_out(await db().exercise_logs.find_one({"_id": _id}))
+
+
+@router.delete("/exercise/{log_id}")
+@react_to_log("exercise")
+async def delete_exercise(log_id: str, user=Depends(current_user), tz: int = Depends(tz_dep)):
+    r = await db().exercise_logs.delete_one({"_id": oid(log_id, "log id"), "user_id": user["_id"]})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Entry not found")
+    return {"deleted": True}
 
 
 # --- summaries ---------------------------------------------------------------
@@ -141,7 +315,7 @@ async def _daily_series(user, days: int, tz: int) -> list[dict]:
     async for e in db().exercise_logs.find(q, {"calories_burned": 1, "logged_at": 1}):
         d = by_day.get(to_local_day(e["logged_at"], tz).isoformat())
         if d:
-            d["burned"] += int(e.get("calories_burned", 0))
+            d["burned"] += int(e.get("calories_burned") or 0)
     async for wt in db().weight_logs.find(q, {"weight_kg": 1, "logged_at": 1}).sort("logged_at", 1):
         d = by_day.get(to_local_day(wt["logged_at"], tz).isoformat())
         if d:
@@ -162,7 +336,13 @@ async def progress(range_: int = Query(default=7, alias="range"), user=Depends(c
     avg_cal = round(sum(d["calories"] for d in logged) / n) if n else 0
     avg_protein = round(sum(d["protein_g"] for d in logged) / n) if n else 0
     avg_water = round(sum(d["water_ml"] for d in series if d["water_ml"] > 0) / max(1, len([d for d in series if d["water_ml"] > 0])))
-    in_range = sum(1 for d in logged if abs(d["calories"] - d["burned"] - t["calories"]) <= t["calories"] * 0.1)
+    history = await target_history(user, tz)
+
+    def consistent(d):
+        snap = targets_for_day(history, d["date"])
+        return snap is not None and is_consistent_day(d["calories"], d["burned"], snap["targets"]["calories"], snap.get("exercise_adds_calories", False))
+    in_range = sum(1 for d in logged if consistent(d))
+    known_days = sum(1 for d in logged if targets_for_day(history, d["date"]) is not None)
     # Weight journey: starting weight (onboarding / first-ever log) → latest log, plus the points inside the range.
     prof = user.get("profile") or {}
     first = await db().weight_logs.find_one({"user_id": user["_id"]}, sort=[("logged_at", 1)])
@@ -177,67 +357,13 @@ async def progress(range_: int = Query(default=7, alias="range"), user=Depends(c
         "weight_history": history,
         "range_days": days, "series": series, "targets": t,
         "avg_calories": avg_cal, "avg_protein_g": avg_protein, "protein_pct": round(100 * avg_protein / max(t["protein_g"], 1)) if n else 0,
-        "avg_water_ml": avg_water, "days_logged": n, "days_in_range": in_range,
+        "avg_water_ml": avg_water, "days_logged": n, "days_in_range": in_range, "days_with_known_goal": known_days,
+        "consistency_tolerance_kcal": CONSISTENCY_TOLERANCE_KCAL, "exercise_adds_calories": exercise_adds_calories(user),
+        "consistency_note": f"Consistent days are days you finish within {CONSISTENCY_TOLERANCE_KCAL} calories of your goal" + (" (goal includes that day's exercise calories)." if exercise_adds_calories(user) else "."),
         "weight_start_kg": start_w, "weight_end_kg": end_w,
         "streak_days": effective_streak(user, tz), "longest_streak": int(user.get("longest_streak", 0)),
         "goal_weight_kg": (user.get("profile") or {}).get("goal_weight_kg"),
     }
-
-
-@router.get("/reports/weekly")
-async def weekly_report(offset: int = Query(default=0, ge=0, le=12), user=Depends(current_user), tz: int = Depends(tz_dep)):
-    """Deterministic weekly Buddy report from stored data. offset=0 → last 7 days vs previous 7."""
-    series = await _daily_series(user, 14 + offset * 7, tz)
-    end = len(series) - offset * 7
-    this_w, last_w = series[end - 7:end], series[end - 14:end - 7]
-    t = user_targets(user)
-
-    def stats(week):
-        logged = [d for d in week if d["entries"]]
-        n = len(logged)
-        return {
-            "days_logged": n,
-            "avg_calories": round(sum(d["calories"] for d in logged) / n) if n else 0,
-            "avg_protein": round(sum(d["protein_g"] for d in logged) / n) if n else 0,
-            "in_range": sum(1 for d in logged if abs(d["calories"] - d["burned"] - t["calories"]) <= t["calories"] * 0.1),
-            "water_goal_days": sum(1 for d in week if d["water_ml"] >= t["water_ml"]),
-            "protein_goal_days": sum(1 for d in logged if d["protein_g"] >= t["protein_g"]),
-        }
-
-    a, b = stats(this_w), stats(last_w)
-    insights = []
-    if a["days_logged"] == 0:
-        insights.append("No meals logged this week yet. Log a few days and Buddy will start spotting trends.")
-    else:
-        insights.append(f"You stayed close to your calorie goal on {a['in_range']} of {a['days_logged']} logged days.")
-        if b["days_logged"]:
-            diff = a["avg_protein"] - b["avg_protein"]
-            if abs(diff) >= 5:
-                insights.append(f"You averaged {abs(diff)}g {'more' if diff > 0 else 'less'} protein per day than last week.")
-            cdiff = a["avg_calories"] - b["avg_calories"]
-            if abs(cdiff) >= 100:
-                insights.append(f"Average intake was {abs(cdiff)} kcal/day {'higher' if cdiff > 0 else 'lower'} than the week before.")
-        if a["protein_goal_days"] >= 4:
-            insights.append(f"You hit your protein target {a['protein_goal_days']} times. That's consistency.")
-        if a["water_goal_days"]:
-            insights.append(f"Water goal reached on {a['water_goal_days']} day{'s' if a['water_goal_days'] != 1 else ''}.")
-        elif a["days_logged"] >= 3:
-            insights.append("Hydration was the quiet spot this week. Small top-ups add up.")
-        if a["days_logged"] >= 6:
-            insights.append(f"{a['days_logged']} days logged. Buddy noticed.")
-    week_start = date.fromisoformat(this_w[0]["date"]) if this_w else local_today(tz)
-    return {"week_start": week_start.isoformat(), "week_end": this_w[-1]["date"] if this_w else week_start.isoformat(),
-            "this_week": a, "last_week": b, "insights": insights, "headline": _report_headline(a)}
-
-
-def _report_headline(a: dict) -> str:
-    if a["days_logged"] == 0:
-        return "A quiet week"
-    if a["in_range"] >= 5 and a["protein_goal_days"] >= 4:
-        return "A strong week"
-    if a["days_logged"] >= 5:
-        return "Consistent effort"
-    return "Building momentum"
 
 
 # --- Feed Me (AI meal suggestions) -------------------------------------------
@@ -261,16 +387,34 @@ def _clean_ingredient(g: dict) -> dict:
     return {"item": (item or str(g.get("item", "")))[:80], "amount": amount[:60]}
 
 
-class FeedMeIn(BaseModel):
+class FeedMeIn(ApiModel):
     exclude: list[str] = Field(default_factory=list, max_length=12)
+
+
+# Quiet guardrail: idea generation is free for everyone, but a free account gets at most this many generations per local
+# day so a refresh loop can't run up model costs. Not surfaced as a counter; a friendly 429 when reached.
+FREE_IDEA_REFRESH_CAP = int(os.environ.get("FREE_IDEA_REFRESH_CAP", "30"))
+IDEA_REFRESH_TYPE = "meal_idea_refresh"
+
+
+async def _idea_refresh_gate(user: dict, tz: int):
+    if is_premium(user):
+        return
+    start, end = day_bounds(local_today(tz), tz)
+    used = await db().ai_usage.count_documents({"user_id": user["_id"], "type": IDEA_REFRESH_TYPE, "status": "ok", "created_at": {"$gte": start, "$lt": end}})
+    if used >= FREE_IDEA_REFRESH_CAP:
+        raise HTTPException(429, "That's plenty of ideas for one day! Pick one of these, or come back tomorrow for fresh ones.")
 
 
 @router.post("/ai/feed-me")
 async def feed_me(body: FeedMeIn, user=Depends(current_user), tz: int = Depends(tz_dep)):
-    await ai_gate(user, "meal_recommendation", tz)
+    """Generates a set of ideas. Browsing/refreshing ideas is free (capped quietly for free accounts, see
+    FREE_IDEA_REFRESH_CAP); the free allowance (meal_recommendation) is consumed only when the user actually logs one —
+    see routes_food.log_suggestion."""
+    await _idea_refresh_gate(user, tz)
     s = await build_day_summary(user, local_today(tz), tz)
     t = s["targets"]
-    left = {"calories": round(t["calories"] - s["calories_in"] + s["calories_burned"], 1), "protein_g": round(t["protein_g"] - s["protein_g"]),
+    left = {"calories": round(t["calories"] - s["calories_in"] + s["exercise_adjustment"], 1), "protein_g": round(t["protein_g"] - s["protein_g"]),
             "carbs_g": round(t["carbs_g"] - s["carbs_g"]), "fat_g": round(t["fat_g"] - s["fat_g"])}
     start, end = day_bounds(local_today(tz), tz)
     eaten = [f["name"] async for f in db().food_logs.find({"user_id": user["_id"], "logged_at": {"$gte": start, "$lt": end}}, {"name": 1}).limit(15)]
@@ -294,14 +438,14 @@ async def feed_me(body: FeedMeIn, user=Depends(current_user), tz: int = Depends(
             sugg = clean_suggestions(parsed)
     except Exception as e:
         logger.exception("feed-me failed")
-        await ai_record(user, "meal_recommendation", "error", {"error": str(e)[:200]})
-        raise HTTPException(502, "Buddy couldn't validate this meal's nutrition. Please try again. This attempt won't count toward your free limit.")
-    await ai_record(user, "meal_recommendation", "ok", {"n": len(sugg)})
+        raise HTTPException(503, "Nom couldn't come up with a suggestion right now. Try again in a moment.")
+    if not is_premium(user):
+        await db().ai_usage.insert_one({"user_id": user["_id"], "type": IDEA_REFRESH_TYPE, "status": "ok", "created_at": now_utc(), "meta": {"n": len(sugg)}})
     return {"remaining": left, "suggestions": sugg, "data_source": "ai_estimate", "restaurants_available": False}
 
 
 # --- saved meals (favorite Feed Me suggestions, one-tap re-log) --------------
-class SavedMealIn(BaseModel):
+class SavedMealIn(ApiModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = ""
     calories: int = Field(ge=0, le=5000)
@@ -345,7 +489,7 @@ async def delete_saved(meal_id: str, user=Depends(current_user)):
     return {"deleted": True}
 
 
-class LogSavedIn(BaseModel):
+class LogSavedIn(ApiModel):
     meal: Optional[Literal["breakfast", "lunch", "dinner", "snacks"]] = None
 
 
@@ -368,10 +512,22 @@ async def log_saved(meal_id: str, body: LogSavedIn, user=Depends(current_user), 
 
 # --- Buddy cosmetics + achievements -----------------------------------------
 @router.get("/buddy/cosmetics")
-async def cosmetics(user=Depends(current_user)):
-    items = [{**c, "available": cosmetic_available(c, user), "owned": c["id"] in (user.get("unlocked_cosmetics") or [])}
+async def cosmetics(user=Depends(current_user), tz: int = Depends(tz_dep)):
+    # Achievement rewards carry their requirement + live progress (same metrics the Achievements screen uses) so the
+    # catalog can show "🏆 In Tune · 23 / 30 daily check-ins" without a second source of truth.
+    rewards = {a["reward"]: a for a in ACHIEVEMENTS if a.get("reward")}
+    try:
+        metrics = await compute_metrics(user, user_targets(user), tz)
+    except Exception:  # noqa: BLE001 — progress is decorative; never block the catalog
+        metrics = None
+    def ach(c):
+        a = rewards.get(c["id"])
+        if not a:
+            return None
+        return {"id": a["id"], "name": a["name"], "requirement": a["description"], **({"progress": progress_for(a, metrics)} if metrics is not None else {})}
+    items = [{**c, "available": cosmetic_available(c, user), "owned": c["id"] in (user.get("unlocked_cosmetics") or []), "achievement": ach(c)}
              for c in sorted(COSMETICS, key=lambda c: (c["category"], c["sort_order"])) if c["active"]]
-    return {"items": items, "equipped": equipped_for(user), "categories": ["shape", "skin", "hat", "glasses", "accessory", "outfit", "shoes", "background"]}
+    return {"items": items, "equipped": equipped_for(user), "categories": ["shape", "skin", "hat", "glasses", "accessory", "outfit", "shoes", "background", "effect"]}
 
 
 @router.post("/buddy/equip")
@@ -391,11 +547,13 @@ async def achievements(user=Depends(current_user), tz: int = Depends(tz_dep)):
     await check_achievements(user, tz)
     fresh = await db().users.find_one({"_id": user["_id"]})
     have = {a["id"]: a["unlocked_at"] for a in fresh.get("achievements", [])}
+    metrics = await compute_metrics(fresh, user_targets(fresh), tz)
     out = []
     for a in ACHIEVEMENTS:
         reward = COSMETIC_BY_ID.get(a.get("reward") or "")
-        out.append({**a, "unlocked": a["id"] in have, "unlocked_at": have[a["id"]].isoformat() if a["id"] in have else None,
-                    "reward_name": reward["name"] if reward else None})
+        out.append({"id": a["id"], "name": a["name"], "description": a["description"], "icon": a["icon"], "group": a["group"],
+                    "unlocked": a["id"] in have, "unlocked_at": have[a["id"]].isoformat() if a["id"] in have else None,
+                    "reward_name": reward["name"] if reward else None, "progress": progress_for(a, metrics)})
     return {"achievements": out, "unlocked_count": len(have), "total": len(ACHIEVEMENTS)}
 
 
@@ -419,8 +577,9 @@ async def user_from_token_or_header(token: Optional[str] = Query(default=None), 
 
 @router.get("/files/{path:path}")
 async def get_file(path: str, user=Depends(user_from_token_or_header)):
-    doc = await db().food_logs.find_one({"image_path": path, "user_id": user["_id"]})
-    if not doc and f"/uploads/{user['_id']}/" not in path:
+    # Ownership is decided from the authenticated user's own upload folder only — never from a food_log row that references the
+    # path (a log can be created by any account) and never from a substring match (defeated by '..' segments).
+    if not owns_upload_path(path, user["_id"]):
         raise HTTPException(404, "Not found")
     try:
         content, ctype = await run_in_threadpool(get_object_sync, path)
@@ -447,5 +606,7 @@ async def dev_advance_day(user=Depends(current_user), tz: int = Depends(tz_dep))
     upd = {"last_logged_day": back(user.get("last_logged_day")), "last_level_up_day": back(user.get("last_level_up_day")),
            "last_freeze_day": back(user.get("last_freeze_day"))}
     await db().users.update_one({"_id": user["_id"]}, {"$set": upd})
-    await db().social_posts.update_many({"user_id": user["_id"]}, [{"$set": {"dedupe_key": {"$concat": ["$dedupe_key", ":shifted"]}}}])
+    # Unique per shift so repeated advances never collide on the dedupe_key unique index.
+    stamp = f":shifted-{int(now_utc().timestamp() * 1000)}"
+    await db().social_posts.update_many({"user_id": user["_id"]}, [{"$set": {"dedupe_key": {"$concat": ["$dedupe_key", stamp]}}}])
     return {"ok": True, "today": local_today(tz).isoformat(), "last_logged_day": upd["last_logged_day"], "streak_days": user.get("streak_days", 0), "level": user.get("level", 1)}

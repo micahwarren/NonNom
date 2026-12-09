@@ -1,7 +1,9 @@
 // Optional daily "How are you feeling?" check-in. Lives on the Log tab; saves standardized states so the Nom State Engine
 // can react. Free text is interpreted server-side (keywords first, AI fallback) and never treated as a diagnosis.
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, TextInput, UIManager, View } from "react-native";
+
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) UIManager.setLayoutAnimationEnabledExperimental(true);
 import { useFocusEffect } from "expo-router";
 import { api, MoodCheckin, MoodOption } from "./api";
 import { useAuth } from "./auth-context";
@@ -46,50 +48,47 @@ export function MoodCheckinCard({ onSaved }: { onSaved?: () => void }) {
     finally { setBusy(false); }
   }
 
-  if (checkin && !editing) {
-    return (
-      <Card style={styles.card} testID="mood-card">
-        <View style={styles.headerRow}>
-          <Icon name="heart" size={18} color={colors.brandPrimary} />
-          <Text style={styles.title}>Today you feel</Text>
-          <Pressable onPress={() => setEditing(true)} style={styles.editBtn} accessibilityRole="button" accessibilityLabel="Edit check-in" testID="mood-edit"><Text style={styles.link}>Edit</Text></Pressable>
-        </View>
-        <View style={styles.chips} testID="mood-saved-states">{checkin.states.map(s => <Chip key={s} label={labelOf(s)} selected icon={(options.find(o => o.id === s)?.icon as IconName) ?? undefined} />)}</View>
-        {checkin.text && <Text style={styles.note} testID="mood-saved-text">“{checkin.text}”</Text>}
-        <Text style={styles.hint}>{nomName} is reflecting how you feel alongside your food today. Resets tomorrow.</Text>
-      </Card>
-    );
-  }
+  // Collapsed by default: a single tappable row. Expands (animated) to the full picker; collapses again to a compact summary.
+  const summary = checkin?.states.length ? checkin.states.map(labelOf).join(" · ") : checkin?.text ? `“${checkin.text}”` : "";
+  const toggleOpen = () => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setEditing(e => !e); };
 
   return (
     <Card style={styles.card} testID="mood-card">
-      <View style={styles.headerRow}>
-        <Icon name="heart-outline" size={18} color={colors.brandPrimary} />
-        <Text style={styles.title}>How are you feeling today?</Text>
-        {editing && <Pressable onPress={() => setEditing(false)} style={styles.editBtn} accessibilityRole="button" accessibilityLabel="Cancel editing" testID="mood-cancel"><Text style={styles.link}>Cancel</Text></Pressable>}
-      </View>
-      <Text style={styles.hint}>Optional. Pick any that fit — {nomName} will show it. Not medical advice.</Text>
-      <View style={styles.chips} testID="mood-options">
-        {options.map(o => <Chip key={o.id} label={o.label} icon={o.icon as IconName} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} testID={`mood-opt-${o.id}`} />)}
-      </View>
-      <TextInput value={text} onChangeText={setText} placeholder="Or describe it in your own words…" placeholderTextColor={colors.muted} style={styles.input} multiline maxLength={400} testID="mood-text" accessibilityLabel="Describe how you feel" />
-      <View style={styles.actions}>
-        {checkin && <Button title="Clear today" variant="secondary" size="sm" onPress={clear} disabled={busy} testID="mood-clear" />}
-        <Button title={checkin ? "Update" : "Save check-in"} size="sm" onPress={save} loading={busy} testID="mood-save" style={{ flex: 1 }} />
-      </View>
+      <Pressable onPress={toggleOpen} style={styles.headerRow} accessibilityRole="button" accessibilityState={{ expanded: editing }} accessibilityLabel={editing ? "Collapse feelings check-in" : "Expand feelings check-in"} testID="mood-toggle">
+        <Icon name={checkin ? "heart" : "heart-outline"} size={18} color={colors.brandPrimary} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>{checkin ? "Today you feel" : "How are you feeling today?"}</Text>
+          {!editing && !!summary && <Text style={styles.summary} numberOfLines={2} testID="mood-saved-states">{summary}</Text>}
+          {!editing && !checkin && <Text style={styles.hint}>Optional · {nomName} will show it</Text>}
+        </View>
+        <Icon name={editing ? "chevron-up" : "chevron-down"} size={20} color={colors.muted} />
+      </Pressable>
+
+      {editing && (
+        <View style={styles.body} testID="mood-expanded">
+          <Text style={styles.hint}>Pick any that fit or describe it in your own words. {nomName} reacts alongside your food. Not medical advice.</Text>
+          <View style={styles.chips} testID="mood-options">
+            {options.map(o => <Chip key={o.id} label={o.label} icon={o.icon as IconName} selected={selected.includes(o.id)} onPress={() => toggle(o.id)} testID={`mood-opt-${o.id}`} />)}
+          </View>
+          <TextInput value={text} onChangeText={setText} placeholder="Or describe it in your own words…" placeholderTextColor={colors.muted} style={styles.input} multiline maxLength={400} testID="mood-text" accessibilityLabel="Describe how you feel" />
+          <View style={styles.actions}>
+            {checkin && <Button title="Clear today" variant="secondary" size="sm" onPress={clear} disabled={busy} testID="mood-clear" />}
+            <Button title={checkin ? "Update" : "Save check-in"} size="sm" onPress={save} loading={busy} testID="mood-save" style={{ flex: 1 }} />
+          </View>
+        </View>
+      )}
     </Card>
   );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  card: { gap: spacing.sm },
-  headerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  title: { flex: 1, fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
-  editBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
-  link: { color: colors.brandPrimary, fontWeight: "700", fontSize: fontSize.sm },
+  card: { gap: 0, paddingVertical: spacing.sm },
+  headerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 },
+  title: { fontSize: fontSize.md, fontWeight: "800", color: colors.onSurface },
+  summary: { fontSize: fontSize.sm, color: colors.brandPrimary, fontWeight: "700", marginTop: 2 },
+  body: { gap: spacing.sm, marginTop: spacing.xs },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   input: { minHeight: 48, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.onSurface, fontSize: fontSize.sm },
-  note: { fontSize: fontSize.sm, color: colors.onSurface, fontStyle: "italic" },
   hint: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
   actions: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
 });

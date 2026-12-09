@@ -10,6 +10,8 @@ export type NomRig = {
   eyeY: number; neckY: number; torsoTop: number; waistY: number; bellyY: number; feetY: number;
   shoulderL: number; shoulderR: number; hipL: number; hipR: number; footL: number; footR: number; footW: number;
   hatX: number; hatLift: number; bellyBulge: number; faceOffsetX: number; faceScale: number; bodyState: NomBody;
+  /** limbs: arm root height (y of shoulder joint), arm length/width, foot height. Arms sit just outside the silhouette. */
+  armY: number; armLen: number; armW: number; footH: number; footY: number;
 };
 
 const BASE_RADII: Record<string, Radii> = {
@@ -20,7 +22,7 @@ const BASE_RADII: Record<string, Radii> = {
   shape_cloud: { tl: 24, tr: 24, bl: 24, br: 24 },
   shape_drop: { tl: 4, tr: 38, bl: 38, br: 38 },
 };
-const HAT_X: Record<string, number> = { shape_drop: 3, shape_bean: -2 };
+const HAT_X: Record<string, number> = { shape_drop: -9, shape_bean: 7 };
 // Body-state silhouettes: width/height/belly bulge. Face scales slightly so it reads as the same character.
 const BODY: Record<NomBody, { w: number; h: number; belly: number; face: number }> = {
   normal: { w: 64, h: 60, belly: 0, face: 1 },
@@ -54,6 +56,9 @@ export function nomRig(shape: string, bodyState: NomBody = "normal"): NomRig {
     footL: Math.round(b.w * 0.09), footR: Math.round(b.w * 0.09), footW: Math.round(b.w * 0.375),
     hatX: (HAT_X[shape] ?? 0) * k, hatLift: shape === "shape_cloud" ? -6 : 0, bellyBulge: b.belly,
     faceOffsetX: (b.w - 64) / 2, faceScale: b.face,
+    // Limb proportions: stubby arms a third of the body height, rooted a touch above the torso line so they read as
+    // shoulders; feet are short wide pads tucked under the body (silhouette stays "a rounded blob", just grounded).
+    armY: torsoTop - 6, armLen: Math.round(b.h * 0.3), armW: Math.round(b.w * 0.14), footH: 7, footY: b.h - 3,
   };
 }
 

@@ -1,165 +1,290 @@
 {
-  "app_name": "NomNom",
-  "personality": "4 Tactile / Playful LIGHT",
-  "personality_one_liner": "A friendly, gamified companion that makes building healthy habits feel like taking care of a cute digital pet.",
-  "color": {
-    "surface": "#FFF9F5",
-    "onSurface": "#2B2D42",
-    "surfaceSecondary": "#FFFFFF",
-    "onSurfaceSecondary": "#2B2D42",
-    "surfaceTertiary": "#FFE3D8",
-    "onSurfaceTertiary": "#2B2D42",
-    "surfaceInverse": "#2B2D42",
-    "onSurfaceInverse": "#FFFFFF",
-    "brand": "#FF7369",
-    "brandPrimary": "#FF7369",
-    "onBrandPrimary": "#FFFFFF",
-    "brandSecondary": "#FFD166",
-    "onBrandSecondary": "#2B2D42",
-    "brandTertiary": "#FFAA99",
-    "onBrandTertiary": "#2B2D42",
-    "success": "#06D6A0",
-    "onSuccess": "#FFFFFF",
-    "warning": "#FFD166",
-    "onWarning": "#2B2D42",
-    "error": "#EF476F",
-    "onError": "#FFFFFF",
-    "info": "#4CC9F0",
-    "onInfo": "#FFFFFF",
-    "border": "#F5E1D5",
-    "borderStrong": "#E8C9B8",
-    "divider": "#F5E1D5",
-    "muted": "#8D99AE",
-    "onBrand": "#FFFFFF"
+  "project_name": "NomNom Google Play Marketing Asset Campaign",
+  "version": "1.0.0",
+  "app_type": "marketing_site",
+  "target_platform": "Google Play Store",
+  "overview": "Comprehensive design blueprint for NomNom AI Calorie Tracker Google Play Store asset suite, including 512x512 app icon, 1024x500 feature graphic (3 concepts, 1 selected), 8 x 1080x1920 vertical screenshots, and 1920x1080 preview contact sheet. Built using Pillow high-resolution rendering with real app UI representations, official Nom character assets, and exact brand tokens.",
+  "brand_identity": {
+    "app_name": "NomNom: AI Calorie Tracker",
+    "character_name": "Nom",
+    "character_description": "Custom non-raccoon friendly companion creature reacting to user nutrition journey",
+    "core_value_proposition": "Fast AI-assisted food logging + interactive companion that makes nutrition tracking effortless and motivating.",
+    "emotional_tone": ["Modern", "Premium", "Friendly", "Energetic", "Clean", "Character-Driven"]
+  },
+  "color_palette": {
+    "primary_surface": "#FFF9F5",
+    "card_background": "#FFFFFF",
+    "surface_tertiary": "#FFE3D8",
+    "text_dark_ink": "#2B2D42",
+    "text_muted": "#8D99AE",
+    "text_secondary": "#5B6478",
+    "brand_coral": "#FF7369",
+    "brand_peach_light": "#FFE3D8",
+    "brand_peach_medium": "#FFAA99",
+    "brand_gold": "#FFD166",
+    "nutrition_protein": "#7C5CFF",
+    "nutrition_carbs": "#F2A93B",
+    "nutrition_fat": "#2EC4B6",
+    "nutrition_water": "#3DA5F4",
+    "success_mint": "#06D6A0",
+    "premium_gold": "#C9932F",
+    "border_soft": "#F3E4DA",
+    "border_strong": "#E6CFC0",
+    "device_frame_shadow": "rgba(43,45,66,0.18)",
+    "overlay_scrim": "rgba(43,45,66,0.45)"
   },
   "typography": {
-    "displayFontFamily": "Fredoka",
-    "textFontFamily": "Nunito",
-    "scale": {
-      "sm": 12,
-      "base": 14,
-      "lg": 16,
-      "xl": 20,
-      "2xl": 24
+    "recommended_headline_font": "Nunito-ExtraBold",
+    "recommended_body_font": "PlusJakartaSans-Bold",
+    "fallback_font": "System",
+    "font_download_sources": [
+      "https://github.com/google/fonts/raw/main/ofl/nunito/Nunito-ExtraBold.ttf",
+      "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/PlusJakartaSans-Bold.ttf"
+    ],
+    "text_scales": {
+      "screenshot_headline": { "size_px": 64, "weight": 800, "line_height": 1.1, "tracking_tight": true },
+      "screenshot_subline": { "size_px": 32, "weight": 600, "line_height": 1.25 },
+      "feature_graphic_title": { "size_px": 56, "weight": 900, "line_height": 1.1 },
+      "feature_graphic_subtitle": { "size_px": 28, "weight": 700, "line_height": 1.2 },
+      "ui_card_heading": { "size_px": 24, "weight": 700 }
     }
   },
-  "spacing": {
-    "rule": "Use oversized, chunky touch targets and generous padding. Controlled asymmetry gives a playful feel.",
-    "xs": 4,
-    "sm": 8,
-    "md": 12,
-    "lg": 16,
-    "xl": 24,
-    "2xl": 32,
-    "3xl": 48
-  },
-  "radius_tokens": {
-    "sm": 6,
-    "md": 12,
-    "lg": 20,
-    "pill": 999
-  },
-  "shadow_tier": "2",
-  "navigation": "bottom_tabs",
-  "icon_set": "Phosphor",
-  "glassmorphism": {
-    "enabled": "true",
-    "do's": [
-      "Use for the bottom tab bar when scrolling",
-      "Use for the bottom sheet overlay on the AI Camera screen",
-      "Use for premium/paywall featured cards"
+  "deliverables": {
+    "output_directory": "/marketing/google-play/",
+    "subdirectories": [
+      "/marketing/google-play/icon/",
+      "/marketing/google-play/feature-graphic/",
+      "/marketing/google-play/screenshots/",
+      "/marketing/google-play/preview/"
     ],
-    "dont's": [
-      "Avoid on everyday list items or basic daily log cards"
+    "icon": {
+      "path": "/marketing/google-play/icon/nomnom-google-play-icon-512.png",
+      "resolution": "512x512",
+      "format": "PNG",
+      "safe_zone": "Keep facial features and Nom ears within central 400x400 box to account for Google Play adaptive rounded-rect masking."
+    },
+    "feature_graphic": {
+      "path": "/marketing/google-play/feature-graphic/nomnom-feature-graphic-1024x500.png",
+      "resolution": "1024x500",
+      "format": "PNG",
+      "selected_concept": "Concept 1: The Expressive Hero Billboard",
+      "concepts_evaluated": [
+        {
+          "concept_id": 1,
+          "name": "The Expressive Hero Billboard",
+          "headline": "Meet Nom.",
+          "tagline": "Nutrition tracking with personality.",
+          "layout": "3D-effect Nom on right with subtle glow ring; bold left-aligned typography on #FFF9F5 cream background with peach gradient accent curves and floating macro badges.",
+          "score": 9.5,
+          "status": "Selected"
+        },
+        {
+          "concept_id": 2,
+          "name": "The Dual Focus Split",
+          "headline": "Track Smarter. Stay Motivated.",
+          "tagline": "Meet Nom — Your AI Calorie Companion",
+          "layout": "Split layout with phone UI mockup on left and full body Nom on right.",
+          "score": 8.8,
+          "status": "Alternative"
+        },
+        {
+          "concept_id": 3,
+          "name": "The Vibrant Bento Grid",
+          "headline": "AI Calorie Tracking Made Easy",
+          "tagline": "Photo Scan • Voice Describe • Water • Progress",
+          "layout": "4-tile bento box with Nom in top right tile.",
+          "score": 8.4,
+          "status": "Alternative"
+        }
+      ]
+    },
+    "screenshots": [
+      {
+        "index": 1,
+        "filename": "01-meet-nom.png",
+        "path": "/marketing/google-play/screenshots/01-meet-nom.png",
+        "resolution": "1080x1920",
+        "headline": "Meet Nom.",
+        "headline_line_breaks": ["Meet Nom."],
+        "supporting_copy": "Your nutrition companion.",
+        "screen_focus": "Home Screen with Calorie Ring, Macro Bar, Water Tracker, and Energetic Nom",
+        "nom_variant": "nom-square-classic-energetic.png",
+        "bg_gradient": ["#FFF9F5", "#FFE3D8"],
+        "accent_elements": ["Subtle radial halo around Nom", "Floating streak badge (+7 Days)"]
+      },
+      {
+        "index": 2,
+        "filename": "02-ai-photo-logging.png",
+        "path": "/marketing/google-play/screenshots/02-ai-photo-logging.png",
+        "resolution": "1080x1920",
+        "headline": "Snap. Track. Done.",
+        "headline_line_breaks": ["Snap. Track. Done."],
+        "supporting_copy": "Log meals with AI in seconds.",
+        "screen_focus": "Photo Scan Result with AI Estimation Card & Macro Breakdown",
+        "nom_variant": "nom-square-classic-joyful.png",
+        "bg_gradient": ["#FFF9F5", "#E8F0FE"],
+        "accent_elements": ["AI Scanner bounding reticle", "Green verification check pill"]
+      },
+      {
+        "index": 3,
+        "filename": "03-describe-meal.png",
+        "path": "/marketing/google-play/screenshots/03-describe-meal.png",
+        "resolution": "1080x1920",
+        "headline": "Just tell Nom what you ate.",
+        "headline_line_breaks": ["Just tell Nom", "what you ate."],
+        "supporting_copy": "Describe your meal and let AI do the rest.",
+        "screen_focus": "Describe Meal input prompt & parsed nutrition breakdown card",
+        "nom_variant": "nom-square-classic-happy.png",
+        "bg_gradient": ["#FFF9F5", "#FFF0E6"],
+        "accent_elements": ["Voice/Text bubble effect", "Natural prompt card example"]
+      },
+      {
+        "index": 4,
+        "filename": "04-calories-macros.png",
+        "path": "/marketing/google-play/screenshots/04-calories-macros.png",
+        "resolution": "1080x1920",
+        "headline": "Know where you stand.",
+        "headline_line_breaks": ["Know where", "you stand."],
+        "supporting_copy": "Calories and macros at a glance.",
+        "screen_focus": "Detailed Macro Rings (Protein #7C5CFF, Carbs #F2A93B, Fat #2EC4B6) & Daily Summary",
+        "nom_variant": "nom-square-classic-stuffed.png",
+        "bg_gradient": ["#FFF9F5", "#F0EBFF"],
+        "accent_elements": ["Highlight pills for Protein, Carbs, Fat percentages"]
+      },
+      {
+        "index": 5,
+        "filename": "05-log-your-way.png",
+        "path": "/marketing/google-play/screenshots/05-log-your-way.png",
+        "resolution": "1080x1920",
+        "headline": "Log it your way.",
+        "headline_line_breaks": ["Log it your way."],
+        "supporting_copy": "Scan, search, describe or save your favorites.",
+        "screen_focus": "Global Add Sheet showing Photo, Barcode, Search, Describe, Water, Saved Options",
+        "nom_variant": "nom-square-classic-neutral.png",
+        "bg_gradient": ["#FFF9F5", "#E3F2FD"],
+        "accent_elements": ["6 logging method icons with coral/purple active pills"]
+      },
+      {
+        "index": 6,
+        "filename": "06-nom-reactions.png",
+        "path": "/marketing/google-play/screenshots/06-nom-reactions.png",
+        "resolution": "1080x1920",
+        "headline": "Tracking feels different with Nom.",
+        "headline_line_breaks": ["Tracking feels", "different with Nom."],
+        "supporting_copy": "A companion that reacts to your journey.",
+        "screen_focus": "Mood check-in & interactive Nom reaction state gallery",
+        "nom_variant": "nom-square-classic-joyful.png",
+        "bg_gradient": ["#FFF9F5", "#FFF4CE"],
+        "accent_elements": ["Floating mood pills: Energetic, Thirsty, Stuffed, Happy"]
+      },
+      {
+        "index": 7,
+        "filename": "07-customize-nom.png",
+        "path": "/marketing/google-play/screenshots/07-customize-nom.png",
+        "resolution": "1080x1920",
+        "headline": "Make Nom yours.",
+        "headline_line_breaks": ["Make Nom yours."],
+        "supporting_copy": "Unlock achievements and customize your companion.",
+        "screen_focus": "Customize Screen with hat/outfit selection & achievement badge unlocks",
+        "nom_variant": "nom-square-peach-happy.png",
+        "bg_gradient": ["#FFF9F5", "#FFE8EC"],
+        "accent_elements": ["Unlockable accessory icons", "Achievement star pill"]
+      },
+      {
+        "index": 8,
+        "filename": "08-progress-report.png",
+        "path": "/marketing/google-play/screenshots/08-progress-report.png",
+        "resolution": "1080x1920",
+        "headline": "See how far you've come.",
+        "headline_line_breaks": ["See how far", "you've come."],
+        "supporting_copy": "Turn your daily logs into meaningful progress.",
+        "screen_focus": "Weekly Report Chart & Weight Trend Progress Card",
+        "nom_variant": "nom-square-classic-happy.png",
+        "bg_gradient": ["#FFF9F5", "#E0F2FE"],
+        "accent_elements": ["Downwards weight trend curve", "Weekly consistency score 94%"]
+      }
+    ],
+    "preview_contact_sheet": {
+      "path": "/marketing/google-play/preview/nomnom-google-play-assets-preview.png",
+      "resolution": "1920x1080",
+      "description": "4x2 grid presenting all 8 screenshots with header info, feature graphic at top, and icon inset."
+    }
+  },
+  "device_framing_and_geometry": {
+    "canvas_width": 1080,
+    "canvas_height": 1920,
+    "header_area": { "top_px": 120, "height_px": 340, "padding_x_px": 80 },
+    "device_area": {
+      "top_px": 480,
+      "width_px": 920,
+      "height_px": 1360,
+      "screen_corner_radius": 48,
+      "bezel_width": 16,
+      "bezel_color": "#2B2D42",
+      "shadow": "0px 24px 48px rgba(43,45,66,0.18)"
+    },
+    "nom_overlay_position": {
+      "right_px": 60,
+      "top_px": 360,
+      "size_px": 220,
+      "z_index": "above_device_bezel"
+    }
+  },
+  "python_pillow_generator_script_structure": {
+    "engine": "Python PIL / Pillow",
+    "helper_modules": [
+      "ImageDraw.Draw for smooth rounded rectangles and drop shadows",
+      "ImageFont.truetype for Nunito/Plus Jakarta Sans rendering",
+      "ImageFilters.GaussianBlur for ambient background glows"
+    ],
+    "rendering_steps": [
+      "Step 1: Initialize canvas (1080x1920) with subtle gradient background matching screenshot spec.",
+      "Step 2: Render brand header text (Headline in 64px bold #2B2D42, Subline in 32px #5B6478).",
+      "Step 3: Load isolated demo UI screenshot crop, apply 48px corner radius mask.",
+      "Step 4: Composite phone device bezel and 24px blurred drop shadow.",
+      "Step 5: Composite high-res Nom pose asset overlapping bezel edge with 3D elevation shadow.",
+      "Step 6: Add contextual accent pills/badges (e.g. AI scanned badge, macro breakdown pills).",
+      "Step 7: Export uncompressed PNG to designated output path."
     ]
   },
-  "platform_libraries": {
-    "glass": {
-      "ios": "expo-glass-effect",
-      "android": "expo-blur",
-      "low_end_android_fallback": "solid surfaceSecondary"
-    },
-    "image": "expo-image",
-    "blur": "expo-blur",
-    "bottom_sheet": "@gorhom/bottom-sheet",
-    "animation": "react-native-reanimated",
-    "gesture": "react-native-gesture-handler"
+  "asset_sources": {
+    "nom_variant_directory": "/app/backend/static/nom-variants/",
+    "app_icon_source": "/app/frontend/assets/images/icon.png",
+    "nom_poses_mapped": {
+      "energetic": "/app/backend/static/nom-variants/nom-square-classic-energetic.png",
+      "joyful": "/app/backend/static/nom-variants/nom-square-classic-joyful.png",
+      "happy": "/app/backend/static/nom-variants/nom-square-classic-happy.png",
+      "stuffed": "/app/backend/static/nom-variants/nom-square-classic-stuffed.png",
+      "neutral": "/app/backend/static/nom-variants/nom-square-classic-neutral.png",
+      "peach_happy": "/app/backend/static/nom-variants/nom-square-peach-happy.png"
+    }
   },
-  "screens": [
-    {
-      "name": "Home",
-      "purpose": "A single-screen dashboard focusing on the virtual pet's current mood and quick logging actions.",
-      "states": {
-        "loading": "A bouncing blob animation in the center.",
-        "empty": "N/A - Core app loop starts immediately with a neutral pet.",
-        "error": "Pet looking confused with a retry bubble."
-      },
-      "layout": "Top section: Sticky header with Streak chip (brandSecondary) and macro rings. Middle: Large, central virtual pet graphic that morphs based on health metrics. Bottom: Oversized sticky primary FAB for AI Camera, flanked by secondary FABs for manual entry and water. Background should use a subtle, warm gradient (surface to surfaceTertiary)."
-    },
-    {
-      "name": "AI Camera Scanner",
-      "purpose": "Frictionless food logging via photo capture.",
-      "states": {
-        "loading": "Shimmer effect over the camera viewfinder with a 'Scanning your meal...' bubble.",
-        "empty": "N/A",
-        "error": "Glass sheet at the bottom indicating 'Couldn't recognize food' with a manual entry fallback."
-      },
-      "layout": "Full-bleed camera view. When food is detected, a heavy frosted glass bottom-sheet slides up showing the macro breakdown, playful food illustrations, and a pill-shaped 'Feed NomNom' primary CTA."
-    },
-    {
-      "name": "Dashboard & History",
-      "purpose": "Detailed tracking of calories, macros, and the pet's mood timeline.",
-      "states": {
-        "loading": "Skeleton UI for metric cards.",
-        "empty": "Empty meal log with a 'Your plate is empty' playful illustration.",
-        "error": "Retry data load button."
-      },
-      "layout": "Scrollable dashboard. Use a 2-column grid for macro summaries (chunky cards, lg radius, shadow tier 2). Below it, a 'Mood History Timeline' showing past pet states connected by a vertical line, reinforcing the habit loop."
-    },
-    {
-      "name": "Social Feed",
-      "purpose": "A Pinterest-style masonry grid showing friends' pets and their recent healthy actions.",
-      "states": {
-        "loading": "Staggered skeleton cards.",
-        "empty": "'Invite friends to see their pets grow!' with a large, playful illustration.",
-        "error": "Standard error state."
-      },
-      "layout": "Masonry layout of cards. Each card contains a friend's pet avatar (real image or illustration), their latest achievement badge, and a 'cheer' button. Keep cards playfully misaligned or staggered to break rigid grids."
-    },
-    {
-      "name": "Profile & Paywall",
-      "purpose": "User settings and freemium up-sell.",
-      "states": {
-        "loading": "Standard spinner.",
-        "empty": "N/A",
-        "error": "Standard error state."
-      },
-      "layout": "Profile details on top. The Paywall is a featured, glassmorphism-heavy hero card dominating the lower half. Use brandSecondary (yellow) or subtle gradients for premium glowing effects, alongside an illustration of the pet holding a crown or trophy."
-    }
-  ],
-  "images": {
-    "pet_happy": {
-      "url": "https://images.pexels.com/photos/29320899/pexels-photo-29320899.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-      "alt": "A happy green toy monster character waving"
-    },
-    "pet_sad": {
-      "url": "https://images.unsplash.com/photo-1706696951095-da3dcaad9d64?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwyfHxjdXRlJTIwM2QlMjBzYWQlMjBjaGFyYWN0ZXJ8ZW58MHx8fHwxNzkwMzAwNDQ2fDA&ixlib=rb-4.1.0&q=85",
-      "alt": "A sad, sluggish emoji-like 3D face"
-    },
-    "food_healthy": {
-      "url": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzd8MHwxfHNlYXJjaHwyfHxoZWFsdGh5JTIwZnJlc2glMjBmb29kJTIwYm93bHxlbnwwfHx8fDE3OTAzMDA0NDZ8MA&ixlib=rb-4.1.0&q=85",
-      "alt": "A vibrant, healthy salad bowl with fresh ingredients"
-    },
-    "premium_illustration": {
-      "url": "https://images.unsplash.com/photo-1639628735078-ed2f038a193e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwyfHxjdXRlJTIwM2QlMjBtb25zdGVyJTIwY2hhcmFjdGVyfGVufDB8fHx8MTc5MDMwMDQ0Nnww&ixlib=rb-4.1.0&q=85",
-      "alt": "A cute orange 3D character wearing a backpack"
-    }
+  "testing_and_qa": {
+    "data_testid_convention": "kebab-case role-based identifiers",
+    "required_test_ids": [
+      "data-testid=\"marketing-asset-icon-512\"",
+      "data-testid=\"marketing-asset-feature-1024x500\"",
+      "data-testid=\"marketing-asset-screenshot-1\"",
+      "data-testid=\"marketing-asset-screenshot-2\"",
+      "data-testid=\"marketing-asset-screenshot-3\"",
+      "data-testid=\"marketing-asset-screenshot-4\"",
+      "data-testid=\"marketing-asset-screenshot-5\"",
+      "data-testid=\"marketing-asset-screenshot-6\"",
+      "data-testid=\"marketing-asset-screenshot-7\"",
+      "data-testid=\"marketing-asset-screenshot-8\"",
+      "data-testid=\"marketing-asset-preview-sheet\""
+    ]
   },
   "instructions_to_main_agent": [
-    "Strictly follow the Tactile / Playful LIGHT personality. Use oversized touch targets, chunky cards (radius lg), and playful typography (Fredoka for headings, Nunito for body).",
-    "Avoid standard clinical health app colors (blue/green). Rely on the provided warm palette (Coral, Sunny Yellow, Peach) to maintain a fun, game-like vibe.",
-    "Implement the Pet on the Home screen as a large, central element. It should visually react to data (e.g., if calories logged are healthy, show the 'pet_happy' image or a similar illustration/Lottie).",
-    "For the AI Camera bottom sheet, implement heavy frosted glass over the viewfinder to display food recognition results.",
-    "Ensure all buttons use the prescribed hit slops (>=44x44pt) and include subtle haptic feedback (bouncy, playful snaps) on interaction."
-  ]
+    "Run script to generate high-resolution PNG assets in /marketing/google-play/ folder.",
+    "Do not alter production application code or backend database schemas.",
+    "Verify generated PNG dimensions match exact specs (512x512, 1024x500, 1080x1920).",
+    "Inspect output preview contact sheet at 25% scale to guarantee legibility."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "anti_slop_rule": "Avoid generic centered layouts, default blue gradients, and uniform styling. Use warm cream surfaces (#FFF9F5) with rich coral accents (#FF7369).",
+    "text_contrast": "Ensure headline text (#2B2D42) maintains at least 7:1 contrast against cream background.",
+    "spacing_scale": "Use generous padding (80px horizontal margin) so text never collides with canvas bounds.",
+    "nom_character_rule": "Preserve official Nom character artwork. Never substitute with another animal or AI-generated creature."
+  }
 }

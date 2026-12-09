@@ -24,7 +24,7 @@ export default function SavedMeals() {
 
   async function logNow(m: SavedMeal, withMeal?: Meal) {
     setBusy(true);
-    try { await api.logSavedMeal(m.id, withMeal); track("meal_logged", { source: "saved" }); toast.show(`Logged ${m.name}`, { icon: "checkmark-circle" }); setLogging(null); router.replace("/(tabs)/log"); }
+    try { await api.logSavedMeal(m.id, withMeal); track("meal_logged", { source: "saved" }); toast.show(`Logged ${m.name}`, { icon: "checkmark-circle" }); setLogging(null); router.dismissTo("/(tabs)/log"); }
     catch (e: any) { toast.show(e.message ?? "Couldn't log", { icon: "alert-circle" }); } finally { setBusy(false); }
   }
   async function remove(m: SavedMeal) {

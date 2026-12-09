@@ -2,31 +2,29 @@
   "expo": {
     "name": "NomNom",
     "slug": "frontend",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "nomnom",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.healthbuddy.cfwaxa",
+      "bundleIdentifier": "com.nomappsllc.nomnom",
       "infoPlist": {
+        "CFBundleDisplayName": "NomNom",
         "NSCameraUsageDescription": "Scan meals to log nutrition instantly",
         "NSPhotoLibraryUsageDescription": "Pick a food photo to log nutrition",
         "NSUserNotificationsUsageDescription": "Get gentle meal, streak and friend reminders"
       },
-      "entitlements": {
-        "com.apple.security.application-groups": [
-          "group.com.emergent.healthbuddy.cfwaxa"
-        ]
-      }
+      "usesAppleSignIn": true
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#FFF9F5"
+        "backgroundColor": "#000000"
       },
-      "package": "com.emergent.healthbuddy.cfwaxa",
+      "package": "com.nomappsllc.nomnom",
+      "versionCode": 104,
       "permissions": [
         "CAMERA",
         "POST_NOTIFICATIONS",
@@ -43,10 +41,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-image.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#FFF9F5"
+          "image": "./assets/images/splash-blank.png",
+          "imageWidth": 1,
+          "backgroundColor": "#FFF9F5",
+          "dark": {
+            "backgroundColor": "#13171F"
+          }
         }
       ],
       "expo-font",
@@ -76,12 +76,7 @@
           "color": "#FF7369"
         }
       ],
-      [
-        "@bacons/apple-targets",
-        {
-          "appleTeamId": "[APPLE_TEAM_ID]"
-        }
-      ]
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useThemeStyles, ThemeColors, fontSize, radius, spacing } from "@/src/theme";
@@ -15,7 +15,7 @@ const LEGAL = { terms: process.env.EXPO_PUBLIC_TERMS_URL, privacy: process.env.E
 const NOTIF: { key: string; label: string; sub: string }[] = [
   { key: "breakfast", label: "Breakfast reminder", sub: "Morning nudge to log" }, { key: "lunch", label: "Lunch reminder", sub: "Midday nudge" },
   { key: "dinner", label: "Dinner reminder", sub: "Evening nudge" }, { key: "hydration", label: "Hydration", sub: "Gentle water reminders" },
-  { key: "streak", label: "Streak", sub: "Keep your streak alive" }, { key: "weekly_report", label: "Weekly Nom report", sub: "Sunday summary" },
+  { key: "streak", label: "Streak", sub: "Keep your streak alive" },
   { key: "achievements", label: "Achievements", sub: "When you unlock something" },
 ];
 const PRIV: { key: string; label: string }[] = [
@@ -30,7 +30,7 @@ export default function Profile() {
   const router = useRouter();
   const toast = useToast();
   const { user, signOut, refresh, isPremium, setUser } = useAuth();
-  const [sheet, setSheet] = useState<null | "personal" | "notifications" | "privacy" | "units" | "delete" | "nomname">(null);
+  const [sheet, setSheet] = useState<null | "personal" | "notifications" | "privacy" | "units" | "delete" | "nomname" | "exerciseinfo">(null);
   const nomName = user?.nom_name ?? "Nom";
   const [nomNameDraft, setNomNameDraft] = useState(user?.nom_name ?? "Nom");
   const [name, setName] = useState(user?.name ?? "");
@@ -44,6 +44,11 @@ export default function Profile() {
   async function savePersonal() {
     setBusy(true);
     try { setUser(await api.updateMe({ name: name.trim(), username: username.trim() || undefined })); toast.show("Saved"); setSheet(null); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } finally { setBusy(false); }
+  }
+  async function toggleExerciseBudget() {
+    const next = user?.exercise_adds_calories !== true;
+    try { setUser(await api.updateMe({ exercise_adds_calories: next })); toast.show(next ? "Exercise calories now raise your daily goal" : "Exercise is tracked without changing your goal", { icon: "walk" }); }
+    catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); }
   }
   async function saveNomName() {
     setBusy(true);
@@ -127,7 +132,7 @@ export default function Profile() {
           <Row icon="people-outline" title="Friends" subtitle="Feed, high fives and side-by-side Noms" onPress={() => router.push("/friends")} testID="row-friends" />
           <Row icon="person-add-outline" title="Invite a Friend" onPress={() => router.push("/friends?tab=invite")} testID="row-invite" />
           <Row icon="bookmark-outline" title="Saved Meals" onPress={() => router.push("/saved")} testID="row-saved" />
-          {process.env.EXPO_PUBLIC_DEV_TOOLS === "1" && (
+          {__DEV__ && process.env.EXPO_PUBLIC_DEV_TOOLS === "1" && ( /* dev tools: never compiled into a release build, and still opt-in in dev */
             <Row icon="time-outline" title="Simulate next day" subtitle="Preview only — shifts your data back 24h" testID="row-dev-next-day"
               onPress={async () => { try { const r = await api.devAdvanceDay(); await refresh(); toast.show(`It's now the next day (${r.today}). Log something to level up.`, { icon: "sunny" }); } catch (e: any) { toast.show(e.message, { icon: "alert-circle" }); } }} />
           )}
@@ -148,8 +153,12 @@ export default function Profile() {
           <Row icon="person-outline" title="Personal information" onPress={() => setSheet("personal")} testID="row-personal" />
           <Row icon="notifications-outline" title="Notifications" onPress={() => setSheet("notifications")} testID="row-notifications" />
           <Row icon="shield-checkmark-outline" title="Privacy" onPress={() => setSheet("privacy")} testID="row-privacy" />
+          <Row icon="walk-outline" title="Add exercise calories to daily goal" subtitle="Off by default" testID="row-exercise-budget" right={<View style={styles.rowRight}>
+            <Pressable onPress={() => setSheet("exerciseinfo")} hitSlop={8} style={styles.infoBtn} accessibilityRole="button" accessibilityLabel="About adding exercise calories to your daily goal" testID="exercise-budget-info"><Icon name="information-circle-outline" size={22} color={colors.muted} /></Pressable>
+            <Switch value={user?.exercise_adds_calories === true} onValueChange={() => toggleExerciseBudget()} trackColor={{ true: colors.brandPrimary, false: colors.border }} accessibilityLabel="Add exercise calories to daily calorie goal" testID="switch-exercise-budget" />
+          </View>} />
           <Row icon="swap-horizontal-outline" title="Units" subtitle={units === "metric" ? "Metric (kg, cm, L)" : "Imperial (lb, ft, oz)"} onPress={() => setSheet("units")} testID="row-units" />
-          <Row icon="help-circle-outline" title="Support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomnom.app")} />
+          <Row icon="help-circle-outline" title="Support" onPress={() => Linking.openURL(LEGAL.support ? `mailto:${LEGAL.support}` : "mailto:support@nomappsllc.com")} />
           <Row icon="log-out-outline" title="Log Out" onPress={signOut} testID="logout" />
           <Row icon="trash-outline" title="Delete account" danger onPress={() => setSheet("delete")} testID="row-delete" />
         </Card>
@@ -168,7 +177,7 @@ export default function Profile() {
         <Button title="Save" onPress={savePersonal} loading={busy} style={{ marginTop: spacing.sm }} testID="personal-save" />
       </Sheet>
       <Sheet visible={sheet === "nomname"} onClose={() => setSheet(null)} title="Nom Name" testID="nom-name-sheet">
-        <Text style={styles.sub}>Give your Nom a name. It's saved to your account and shows everywhere Nom appears, including widgets. Letters, numbers, spaces, apostrophes and hyphens; up to 20 characters.</Text>
+        <Text style={styles.sub}>{"Give your Nom a name. It's saved to your account and shows throughout the app. Letters, numbers, spaces, apostrophes and hyphens; up to 20 characters."}</Text>
         <Field label="Name" value={nomNameDraft} onChangeText={setNomNameDraft} maxLength={20} placeholder="Nom" testID="nom-name-input" />
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <Button title="Reset to Nom" variant="secondary" onPress={() => setNomNameDraft("Nom")} testID="nom-name-reset" />
@@ -191,12 +200,21 @@ export default function Profile() {
         <Text style={styles.sub}>Your weight, calories, meal history and feeling check-ins are never shared. These control what friends can see.</Text>
         {PRIV.map(n => <Row key={n.key} title={n.label} right={<Switch value={!!user?.privacy?.[n.key]} onValueChange={v => toggle("privacy", n.key, v)} trackColor={{ true: colors.brandPrimary }} />} />)}
       </Sheet>
+      <Sheet visible={sheet === "exerciseinfo"} onClose={() => setSheet(null)} title="Exercise calories" testID="exercise-info-sheet">
+        <Text style={styles.sub}>When enabled, estimated calories burned from logged exercise are added to your available calories for the day. When disabled, exercise is tracked without changing your calorie target.</Text>
+        <Button title="Got it" variant="secondary" onPress={() => setSheet(null)} style={{ marginTop: spacing.sm }} testID="exercise-info-close" />
+      </Sheet>
       <Sheet visible={sheet === "units"} onClose={() => setSheet(null)} title="Units">
         <Row title="Imperial" subtitle="lb, ft/in, fl oz" onPress={() => { setUnits("imperial"); setSheet(null); }} right={units === "imperial" ? <Icon name="checkmark" color={colors.brandPrimary} /> : undefined} />
         <Row title="Metric" subtitle="kg, cm, L" onPress={() => { setUnits("metric"); setSheet(null); }} right={units === "metric" ? <Icon name="checkmark" color={colors.brandPrimary} /> : undefined} />
       </Sheet>
       <Sheet visible={sheet === "delete"} onClose={() => setSheet(null)} title="Delete account">
-        <Text style={styles.sub}>This permanently deletes your account, profile, food/water/exercise/weight logs, meal photos, feeling check-ins, saved meals, friendships, posts and {nomName}. Invite records are anonymized. Subscription transaction records stay with Apple/Google/RevenueCat and any active store subscription must be cancelled separately in your store account.</Text>
+        <Text style={styles.sub}>This permanently deletes your account, profile, food/water/exercise/weight logs, meal photos, feeling check-ins, saved meals, friendships, posts and {nomName}. Invite records are anonymized. This cannot be undone.</Text>
+        <Card style={{ gap: spacing.xs }} testID="delete-subscription-warning">
+          <Text style={[styles.sub, { fontWeight: "700" }]}>Have a NomNom Premium subscription?</Text>
+          <Text style={styles.sub}>Deleting your account does <Text style={{ fontWeight: "700" }}>not</Text> cancel it — subscriptions are billed by {Platform.OS === "ios" ? "Apple" : "Google"}, not NomNom. Cancel it in your {Platform.OS === "ios" ? "Apple ID" : "Google Play"} subscriptions first if you don't want to be charged again.</Text>
+          <Button title={Platform.OS === "ios" ? "Open Apple subscriptions" : "Open Google Play subscriptions"} variant="secondary" size="sm" onPress={() => Linking.openURL(manageUrl)} testID="delete-manage-subscription" />
+        </Card>
         <Field label='Type "DELETE" to confirm' value={deleteText} onChangeText={setDeleteText} autoCapitalize="characters" testID="delete-confirm-input" />
         <Button title="Delete my account" variant="danger" onPress={deleteAccount} loading={busy} disabled={deleteText.trim().toUpperCase() !== "DELETE"} style={{ marginTop: spacing.sm }} testID="delete-confirm" />
       </Sheet>
@@ -211,6 +229,8 @@ function Target({ label, v, c }: { label: string; v: string; c?: string }) {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  rowRight: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  infoBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   subscriptionBody: { padding: spacing.lg, gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.divider },
   subscriptionHeader: { flexDirection: "row", gap: spacing.md, alignItems: "center" },
   subscriptionIcon: { width: 46, height: 46, borderRadius: 15, backgroundColor: colors.premium + "1A", alignItems: "center", justifyContent: "center" },
