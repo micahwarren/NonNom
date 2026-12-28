@@ -14,7 +14,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.nomappsllc.com",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
         "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
         "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
@@ -29,7 +29,7 @@
         "simulator": true
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.nomappsllc.com",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
         "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
         "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
@@ -44,7 +44,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.nomappsllc.com",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
         "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
         "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",
@@ -61,7 +61,7 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://nomnom-api-beta.vercel.app",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.nomappsllc.com",
         "EXPO_PUBLIC_SUPABASE_URL": "https://dcaznfkxckniykbaxkwx.supabase.co",
         "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_bc-fyPfCTF-HrF0V5RijfA_aETOT3gJ",
         "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_jbqCyVhTEVZjudXeYaiWeazwIJA",

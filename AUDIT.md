@@ -70,7 +70,7 @@ Also fixed overnight: user reports with a `reports` table, photo shrinking befor
 |---|---|---|
 | 🔴 26 | **Push notifications can't work yet**, because there is no EAS project ID. Builds may fail too. | Create the Expo project (step 1 of the TestFlight setup) and commit its ID. |
 | 🔴 27 | **The GitHub workflow will fail at upload and signing.** It needs an App Store Connect API key in EAS, a signing profile for the widget target `com.nomappsllc.nomnom.NomWidget`, and the Apple push key. | Cover all three when running `eas credentials`. |
-| 🟠 28 | **The API address baked into the app is `nomnom-api-beta.vercel.app`.** Once 1.1.0 ships it can never change, the same lock-in we're leaving Emergent to escape. | Point a domain you own at Vercel, for example `api.nomappsllc.com`, before building 1.1.0. |
+| 🟠 28 | **The API address baked into the app is `nomnom-api-beta.vercel.app`.** Once 1.1.0 ships it can never change, the same lock-in we're leaving Emergent to escape. | ✅ Fixed Dec 28: the app now uses `api.nomappsllc.com` (Squarespace CNAME to Vercel). |
 | 🟡 29 | Fonts from the design guide (Fredoka/Nunito) are never loaded, so the app uses system fonts. White text on coral, and grey on cream, are hard to read. About 10 unused packages are installed. | Polish pass. |
 
 ## 5. Moving data off Emergent
